@@ -71,6 +71,10 @@ export function requestCheckout(spaceId, folder, branch) {
   requestAction({ space: spaceId, folder: folder ?? null, branch });
 }
 
+export function requestNewBranch(spaceId, folder, branch) {
+  requestAction({ space: spaceId, folder: folder ?? null, branch, create: true });
+}
+
 export function copyBranch(branch, cx) {
   if (!branch || !cx) return false;
   cx.write_to_clipboard(branch);
@@ -127,6 +131,22 @@ export async function checkoutBranch(space, cwd, branch) {
     notify({ title: "Switched branch", body: branch, level: "success", timeout: 2500 });
   } catch (e) {
     try { notify({ title: "Checkout failed", body: String(e.message ?? e), level: "error", timeout: 6000 }); } catch {}
+    return false;
+  }
+  try { bumpGitRefresh({ on: space.machine ?? null, cwd }); } catch {}
+  return true;
+}
+
+export async function createBranch(space, cwd, branch) {
+  try {
+    const r = await exec("git", ["checkout", "-b", branch], { cwd, on: space.machine, timeout: 60000 });
+    if (r.code !== 0) {
+      notify({ title: "New branch failed", body: firstLine([r.stderr, r.stdout].join("\n")) || `Exit ${r.code}`, level: "error", timeout: 6000 });
+      return false;
+    }
+    notify({ title: "Created branch", body: branch, level: "success", timeout: 2500 });
+  } catch (e) {
+    try { notify({ title: "New branch failed", body: String(e.message ?? e), level: "error", timeout: 6000 }); } catch {}
     return false;
   }
   try { bumpGitRefresh({ on: space.machine ?? null, cwd }); } catch {}

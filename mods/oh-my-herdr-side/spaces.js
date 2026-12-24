@@ -7,7 +7,7 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, readTextFile } from "herdr";
-import { GIT_ACTION, GIT_TICK, OPEN_CHANGES, STATUS_ARGS, checkoutBranch, parseStatusV2, requestOpenChanges, runGitAction } from "./git.js";
+import { GIT_ACTION, GIT_TICK, OPEN_CHANGES, STATUS_ARGS, checkoutBranch, createBranch, parseStatusV2, requestOpenChanges, runGitAction } from "./git.js";
 import { detectWorkspace, matchFolder } from "./workspace.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -49,7 +49,7 @@ function agentCwd(agent, ps) {
 
 const gitBusyKey = (spaceId, folder) => folder ? `folder:${spaceId}::${folder}` : `space:${spaceId}`;
 const gitActionLabel = req => {
-  if (req.branch) return `Switching to ${req.branch}\u2026`;
+  if (req.branch) return `${req.create ? "Creating" : "Switching to"} ${req.branch}\u2026`;
   if (req.action === "fetch") return "Fetching\u2026";
   if (req.action === "pull") return "Pulling\u2026";
   if (req.action === "push") return "Pushing\u2026";
@@ -918,7 +918,8 @@ export class SpaceList {
     cx.notify();
     cx.spawn(async cx => {
       try {
-        if (req.branch) await checkoutBranch(space, cwd, req.branch);
+        if (req.branch && req.create) await createBranch(space, cwd, req.branch);
+        else if (req.branch) await checkoutBranch(space, cwd, req.branch);
         else if (req.action) await runGitAction(space, cwd, req.action);
       } catch {} finally {
         if (this.gitBusy.get(key)?.nonce === req.nonce) {
