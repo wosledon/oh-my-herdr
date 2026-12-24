@@ -1,0 +1,8 @@
+# Written by Herdr on check; not part of the mod sources
+gpui-kit.d.ts
+jsconfig.json
+*.error
+
+# OS files
+.DS_Store
+Thumbs.db
