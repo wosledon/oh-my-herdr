@@ -122,6 +122,10 @@ export class SidebarMenu {
         props: { space: id, action } });
     } });
     return [
+      { label: "New tab…", icon: "plus", action: () => {
+        closeOverlay(props().overlay);
+        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 250, height: 512, props: { newMenu: true, space: id } });
+      } },
       command("Rename", "square-pen", "space.rename"),
       ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),

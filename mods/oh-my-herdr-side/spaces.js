@@ -323,6 +323,7 @@ export class SpaceList {
     this.writingPins = new Set();
     this.restoringPins = new Set();
     this.hoveredAgent = null;
+    this.hoveredSpace = null;
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
@@ -1108,6 +1109,14 @@ export class SpaceList {
       .rounded(7)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
+      .on_hover((over, cx) => {
+        if (over) {
+          if (this.hoveredSpace !== w.id) { this.hoveredSpace = w.id; cx.notify(); }
+        } else if (this.hoveredSpace === w.id) {
+          this.hoveredSpace = null;
+          cx.notify();
+        }
+      })
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)
@@ -1150,6 +1159,17 @@ export class SpaceList {
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
           .when(Boolean(light), el => el.child(h_flex().flex_none().w(14).items_center().justify_center().child(light)))
+          .when(this.hoveredSpace === w.id || on, el => el.child(h_flex().id(`space-new-${w.id}`).size(18).flex_none()
+            .items_center().justify_center().rounded(4).text_color(t.dim)
+            .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+            .tooltip("New tab or agent")
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 250, height: 512, props: { newMenu: true, space: w.id } });
+            })
+            .child(svg("mods/workspace-chrome/plus.svg").size(12))))
           .when(visible.length > 0, el => el.child(h_flex().id(`space-agents-${w.id}`).flex_none().gap(2).items_center()
             .when(spaceFolded, btn => btn.child(div().text_size(10.5).text_color(t.dim).child(String(visible.length))))
             .child(svg(`mods/workspace-chrome/chevron-${spaceFolded ? "right" : "down"}.svg`).size(11).text_color(t.dim))

@@ -26,6 +26,7 @@ Added on the right of each expanded space row:
 - **Agent rollup light** for that space (same blocked/working/done marks; `idle` shows no light), taken over all agents in the space including helpers and pinned agents.
 - **Fold chevron** (11px, down when open, right when folded) and the visible agent count when folded, only when the space has non-pinned agents. Clicking the chevron toggles the agents under that space and does not select or drag the space; the fold is remembered.
 - A space with no agents, or with only pinned agents (shown in Pinned), has no chevron; a space with only pinned agents still shows its rollup light.
+- **New tab button**: an 18px `+` button appears at the right of the space row while the row is hovered or when it is the active space (tooltip "New tab or agent"). Clicking it opens the new-tab menu targeting that space without selecting or dragging it. The space right-click menu also starts with `New tab…` for the same menu.
 
 ### Agent rows
 
@@ -56,6 +57,12 @@ Unchanged from the shipped Spaces list: loading rows, "New space there" empty ma
 - Agent clicks run `pane.focus {pane}`; helper clicks run `pane.focus {terminal}` when the helper is a listed agent, else `terminal.peek {terminal}`.
 - The heading count uses `spaces().length` and `agents().length`; it is purely derived from live data. No NeedsYou state is persisted: every light is computed on render from `agents()`, `spaces()` and helper terminals (`blocked > done > working > idle`).
 
+### Creating tabs and agents in a space
+
+- The space row's `+` button and the space menu's `New tab…` open the clone's new-tab popup with props `{ newMenu: true, space: <space id> }`. `new-menu.js` resolves the target space from `props().space` (falling back to the active space), so Terminal, Start an agent and worktree actions all target that space without switching to it.
+- The popup shows Terminal (`tab.new {space}`), the installed agents (`tab.new {space, argv}`), New space (`space.new`), and New/Open worktree (`worktree` dialog with the target space and its first pane folder). Agent choices and the `1-9` shortcuts behave like the shipped new-menu; `knownAgents` is queried for the target space's machine and cached in shared `new-menu.agents`.
+- Creating a terminal tab without an agent adds it to the space as usual but it only appears in the tree once an agent reports status, matching the Agents list behavior.
+
 ### Folding and pins
 
 - Machine folds use the shipped `machines.folded` key in this mod's `localStorage`.
@@ -80,10 +87,12 @@ Unchanged from the shipped Spaces list: loading rows, "New space there" empty ma
   - remove the separate `agents` block from `sidebar-lists` (the merged mod now draws agents under spaces);
   - leave sidebar `top`, `foot` and the rest on the shipped mods (`sheet-side` parts `top`/`foot`, `sheet-tabs`, `sheet-pane`, `files`, `changes`).
 - **`mods/oh-my-herdr-side/`**: a clone of the shipped `sheet-side` (`herdr-app do mod.clone '{"name":"sheet-side","as":"oh-my-herdr-side"}'`; `mod.clone` rewrote its self-opening overlay mod names).
-  - `main.js`: heading changed to `Spaces N · N agents`; the rest of the shell is the clone's.
-  - `menus.js`, `sidebar.js`, `agents.js`: the clone's unchanged files (`agents.js` is imported by `main.js` but the layout only uses `part: "spaces"`).
+  - `main.js`: heading changed to `Spaces N · N agents`; handles the `newMenu` overlay prop by rendering `NewMenu`; the rest of the shell is the clone's.
+  - `new-menu.js`: adapted from the shipped `new-menu` mod so the popup can target a space from `props().space`; rows use `tree-new-*` ids.
+  - `menus.js`: the space right-click menu gains a leading `New tab…` item that opens the popup for that space (the rest is the clone's).
+  - `sidebar.js`, `agents.js`: the clone's unchanged files (`agents.js` is imported by `main.js` but the layout only uses `part: "spaces"`).
   - `spaces.js`: adds machine resource sampling and the machine-header resource line; merges agents into the tree. New helpers: `parseLinuxStat`, `parseLinuxMem`, `parseLoad`, `cpuFromCounters`, `sampleWindows`, `resourceSummary`, `resourceDetail`, `WINDOWS_RESOURCE_SCRIPT`; agent helpers `labelsFor`, `age`, `appIcon`, `statusMark`, `rollupLight`, `helperChoices`, `saveHelperChoices`; `SpaceList` methods `resourceMachines`, `refreshResources`, `sampleResource`, `buildAgentContext`, `agentRow`, `helperRow`, `pinnedItems`, `trackAgents`, `restorePins`, `togglePin`, `writePin`, `toggleSpaceFold`, `saveFoldedSpaces`. Imports `image` from `gpui-kit` and `agents, terminals, focused, setAgentOrder, readTextFile` from `herdr` in addition to the shipped imports.
-  - Commands used: the shipped space actions plus `pane.focus`, `terminal.peek`, `terminal.pin`, `exec("powershell", ...)`, `hc(["label", ...])`. Files read: `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`.
+  - Commands used: the shipped space actions plus `pane.focus`, `terminal.peek`, `terminal.pin`, `tab.new`, `space.new`, `exec("powershell", ...)`, `hc(["label", ...])`. Files read: `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`.
 - **`mods/agents-by-machine/`**: kept in the repo as an optional standalone Agents mod (machine-grouped agents, no resources). The merged layout no longer uses it.
 - **LocalStorage keys**: `oh-my-herdr-side.foldedSpaces`, `oh-my-herdr-side.agents.changed`, `oh-my-herdr-side.agents.helpers`, `oh-my-herdr-side.agents.pendingPins`; machine folds stay `machines.folded`.
 
@@ -102,6 +111,7 @@ Unchanged from the shipped Spaces list: loading rows, "New space there" empty ma
 - `herdr-app check` passes for `mods/oh-my-herdr-side`.
 - With the cloned layout active, the sidebar shows `Spaces 7 · 7 agents`, then machine headers with resource lines (`This computer` `CPU 25% · 15.0/27.7 GB (54%)`, `bsi` `CPU 3% · 3.4/23.5 GB (14%) · load 0.04`, `rhome` `CPU 8% · 8.4/30.5 GB (28%) · load 0.74`) and rollup lights; there is no separate Agents column.
 - Each space shows its agent under it (`oh-my-herdr` → `Read ~/.config/herdr...`; `coyote` → `upload file to oss failed...`; `ura`, `horsefly`, `BSI.Koala`, `anex`, `blog-craft`), with the space chevron folding/unfolding its agents and the folded state surviving a restart.
+- Hovering a space row (or its active state) shows the `+` button; clicking it opens the new-tab popup for that space, and choosing Terminal or an agent runs `tab.new` with that space's id. The space right-click menu shows `New tab…` as its first item.
 - Pinning an agent moves it into a top `Pinned` group with `space · detail`, and unpinning returns it under its space.
 - Folding a machine hides its spaces and agents while keeping its resource line; the rollup light stays visible on the machine header.
 - Resizing the sidebar to 44px shows the rail with space marks and status glyphs plus the `»` button; clicking `»` restores the remembered expanded width.
