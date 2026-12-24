@@ -350,6 +350,7 @@ export class SpaceList {
     this.restoringPins = new Set();
     this.hoveredAgent = null;
     this.hoveredSpace = null;
+    this.lastSpaceClick = null;
     this.openChanges = null;
     this.openChangesNonce = shared(OPEN_CHANGES)?.nonce ?? null;
     this.gitActionNonce = shared(GIT_ACTION)?.nonce ?? null;
@@ -1458,7 +1459,7 @@ export class SpaceList {
           cx.notify();
         }
       })
-      .on_mouse_up("left", (_e, cx) => {
+      .on_mouse_up("left", (e, cx) => {
         const from = this.pressed;
         const over = this.over;
         this.pressed = null;
@@ -1466,10 +1467,30 @@ export class SpaceList {
         if (from !== null && over === w.id && from !== w.id) {
           const index = spaces().findIndex(s => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) run("space.select", { id: w.id });
+          this.lastSpaceClick = null;
+        } else if (from === w.id) {
+          if (e.click_count >= 2) {
+            const prior = this.lastSpaceClick;
+            if (prior?.id === w.id && prior.toggled) {
+              if (prior.folded) this.foldedSpaces.add(w.id);
+              else this.foldedSpaces.delete(w.id);
+              this.saveFoldedSpaces();
+            }
+            this.lastSpaceClick = null;
+            run("space.select", { id: w.id });
+          } else if (childCount > 0) {
+            const folded = this.foldedSpaces.has(w.id);
+            this.toggleSpaceFold(w.id, cx);
+            this.lastSpaceClick = { id: w.id, toggled: true, folded };
+          } else {
+            this.lastSpaceClick = null;
+            run("space.select", { id: w.id });
+          }
+        }
         cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
+      .tooltip(childCount > 0 ? "Click to fold/unfold \u00b7 Double-click to switch space" : "Switch to space")
       .child(
         h_flex()
           .gap(9)

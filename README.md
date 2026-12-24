@@ -8,7 +8,7 @@
 
 - **单一侧栏树**：机器 → space → agent 三级结构；标题显示 `Spaces N · N agents`；不再有独立的 Agents 栏。
   - 机器头：保留连接状态、`+`、折叠；第二行显示实时资源；右侧显示该机器所有 agent 的汇总指示灯。
-  - space 行：保留颜色/字母标记、分支尾巴、拖拽排序、右键菜单；右侧显示该 space 的汇总指示灯和 agent 折叠箭头（折叠时显示数量）。
+  - space 行：保留颜色/字母标记、分支尾巴、拖拽排序、右键菜单；右侧显示该 space 的汇总指示灯和 agent 折叠箭头（折叠时显示数量）。有子项的 space 行单击即可展开/折叠，双击切换 space（无子项的 space 单击直接切换）。
   - agent 行：缩进挂在所属 space 下，显示程序图标、tab/live 标题、helpers 树、时长、状态标记和 hover pin。
   - Pinned：有置顶 agent 时在顶部显示 `Pinned` 分组，行内显示 `space · detail`。
   - 窄侧栏（<160px）进入 rail 模式：显示 space 标记和状态 glyph。
@@ -70,7 +70,7 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/wos
 
 - 新建 space：点击 `Spaces` 标题右侧的 `+`。
 - 在某个 space 下新建：hover 该 space 行（或它处于选中状态）点右侧 `+`，或右键 → `New tab…`。
-- 折叠 space 下的 agents：点击 space 行右侧的箭头；折叠状态会持久保存。
+- 折叠 space 下的 agents / 工作区：点击有子项的 space 行或右侧箭头切换折叠；双击 space 行切换到该 space（无子项的 space 单击直接切换）；折叠状态会持久保存。
 - VS Code 工作区：在 space 目录放 `.code-workspace` 后，space 下会出现 workspace folder 行；folder 行显示自己的 Git 尾巴，点脏徽标打开该 folder 的 Changes，右键有 Git、worktree（New/Open worktree）和新建菜单；点 folder 行/箭头折叠，点 folder 右侧 `+` 在该目录新建 tab/agent；无 agent 的 folder 也会显示。
 - 置顶 agent：hover agent 行点击图钉；置顶后出现在顶部 `Pinned` 分组。
 - Git 状态：space 行上的 `±N`/`!N` 徽标可点击打开该 space 的 Changes 面板；悬停可看暂存/未暂存/未跟踪/冲突明细。
