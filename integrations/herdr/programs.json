@@ -1,0 +1,13 @@
+{
+  "programs": {
+    "step-code": {
+      "name": "Step Code",
+      "icon": "my-icons/step.png",
+      "tint": false,
+      "tile": "#1c1d21",
+      "color": "#ffffff",
+      "run": ["step"],
+      "match": ["step", "step.exe", "step-code"]
+    }
+  }
+}

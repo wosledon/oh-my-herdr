@@ -63,6 +63,19 @@ Unchanged from the shipped Spaces list: loading rows, "New space there" empty ma
 - The popup shows Terminal (`tab.new {space}`), the installed agents (`tab.new {space, argv}`), New space (`space.new`), and New/Open worktree (`worktree` dialog with the target space and its first pane folder). Agent choices and the `1-9` shortcuts behave like the shipped new-menu; `knownAgents` is queried for the target space's machine and cached in shared `new-menu.agents`.
 - Creating a terminal tab without an agent adds it to the space as usual but it only appears in the tree once an agent reports status, matching the Agents list behavior.
 
+### Step Code integration
+
+Step Code (`step`) is wired into Herdr so it appears in the new-tab menu and reports its state as an agent in the tree:
+
+- **Program entry** (`~/.config/herdr-app/programs.json`, copied under `integrations/herdr/programs.json`): key `step-code`, name `Step Code`, icon `my-icons/step.png` (Step's brand mark, copied to `~/.config/herdr-app/my-icons/step.png`), `tint: false`, `tile: "#1c1d21"`, `color: "#ffffff"`, `run: ["step"]`, `match: ["step", "step.exe", "step-code"]`. The `run` makes `knownAgents()` list Step Code in both the shipped tab-bar new menu and the space-row `+` menu; the icon and name resolve from the `app=step-code` report.
+- **Status extension** (`~/.stepcode/agent/extensions/herdr-status/index.ts`, copied under `integrations/step/herdr-status/index.ts`): a Step Code extension that writes Herdr's OSC 7501 reports with `app=step-code` and BEL termination, only when `HC_TERMINAL_ID` or `HC_TERMINAL_SOCKET` is set and stdout is a TTY.
+  - `session_start` → `idle` (the agent appears in the sidebar as soon as Step starts).
+  - `agent_start` and `turn_start` → `working`.
+  - `agent_settled` → `done` on normal finish, or `error` with a base64 `msg` when `event.failure` is present (auto-retries/compaction/follow-ups are already folded into `agent_settled`).
+  - `ui_prompt_start` → `blocked` with `kind=permission` for `confirm` prompts and `kind=question` otherwise, plus the prompt title as a base64 `msg`; `ui_prompt_end` returns to `working` while running or `idle` otherwise (nested prompts are counted).
+  - `session_shutdown` → `clear`.
+- The extension is auto-discovered from the global extensions folder; no Step config edit is needed. Reports are deduplicated and only sent on state changes.
+
 ### Folding and pins
 
 - Machine folds use the shipped `machines.folded` key in this mod's `localStorage`.
@@ -94,6 +107,7 @@ Unchanged from the shipped Spaces list: loading rows, "New space there" empty ma
   - `spaces.js`: adds machine resource sampling and the machine-header resource line; merges agents into the tree. New helpers: `parseLinuxStat`, `parseLinuxMem`, `parseLoad`, `cpuFromCounters`, `sampleWindows`, `resourceSummary`, `resourceDetail`, `WINDOWS_RESOURCE_SCRIPT`; agent helpers `labelsFor`, `age`, `appIcon`, `statusMark`, `rollupLight`, `helperChoices`, `saveHelperChoices`; `SpaceList` methods `resourceMachines`, `refreshResources`, `sampleResource`, `buildAgentContext`, `agentRow`, `helperRow`, `pinnedItems`, `trackAgents`, `restorePins`, `togglePin`, `writePin`, `toggleSpaceFold`, `saveFoldedSpaces`. Imports `image` from `gpui-kit` and `agents, terminals, focused, setAgentOrder, readTextFile` from `herdr` in addition to the shipped imports.
   - Commands used: the shipped space actions plus `pane.focus`, `terminal.peek`, `terminal.pin`, `tab.new`, `space.new`, `exec("powershell", ...)`, `hc(["label", ...])`. Files read: `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`.
 - **`mods/agents-by-machine/`**: kept in the repo as an optional standalone Agents mod (machine-grouped agents, no resources). The merged layout no longer uses it.
+- **Step Code integration**: `integrations/herdr/programs.json` + `integrations/herdr/my-icons/step.png` are copies of `~/.config/herdr-app/programs.json` and `my-icons/step.png`; `integrations/step/herdr-status/index.ts` is a copy of `~/.stepcode/agent/extensions/herdr-status/index.ts`. The extension uses `@step-harness/coding-agent` types, `process.env.HC_TERMINAL_ID`/`HC_TERMINAL_SOCKET`, `process.stdout.isTTY`, `Buffer.from(..., "utf8").toString("base64")`, and the Step events `session_start`, `agent_start`, `turn_start`, `agent_settled`, `ui_prompt_start`, `ui_prompt_end`, `session_shutdown`.
 - **LocalStorage keys**: `oh-my-herdr-side.foldedSpaces`, `oh-my-herdr-side.agents.changed`, `oh-my-herdr-side.agents.helpers`, `oh-my-herdr-side.agents.pendingPins`; machine folds stay `machines.folded`.
 
 ## Watch out
@@ -105,6 +119,7 @@ Unchanged from the shipped Spaces list: loading rows, "New space there" empty ma
 - Pinned agents appear only in the Pinned group. A space containing only pinned agents shows its rollup light but no chevron.
 - Indicator lights hide `idle` (no light) to keep the tree quiet; agent rows still show the idle ring.
 - Machine fold state for the cloned mod lives in its own `localStorage` (`machines.folded`), separate from the shipped `sheet-side`; space colors and sidebar width stay in shared state.
+- The Step Code extension only reports inside a Herdr-managed terminal (`HC_TERMINAL_ID`/`HC_TERMINAL_SOCKET` present) whose stdout is a TTY; outside Herdr or with piped output it stays a plain terminal. `knownAgents()` results are cached for up to a minute per machine, so a freshly added `programs.json` entry can take up to a minute to appear in an already-open new-tab menu. The custom icon lives in `my-icons/` because Herdr rewrites `icons/` on start.
 
 ## Done when
 
@@ -113,6 +128,7 @@ Unchanged from the shipped Spaces list: loading rows, "New space there" empty ma
 - Each space shows its agent under it (`oh-my-herdr` → `Read ~/.config/herdr...`; `coyote` → `upload file to oss failed...`; `ura`, `horsefly`, `BSI.Koala`, `anex`, `blog-craft`), with the space chevron folding/unfolding its agents and the folded state surviving a restart.
 - Hovering a space row (or its active state) shows the `+` button; clicking it opens the new-tab popup for that space, and choosing Terminal or an agent runs `tab.new` with that space's id. The space right-click menu shows `New tab…` as its first item.
 - Pinning an agent moves it into a top `Pinned` group with `space · detail`, and unpinning returns it under its space.
+- Starting `step` inside a Herdr terminal shows a `Step Code` row with its brand icon and the idle ring in the space tree; `herdr-app ls` reports `status: "idle"`, `app: "step-code"`; the new-tab menu lists `Step Code` as installed (with a `3` shortcut) and starts it with `argv: ["step"]`.
 - Folding a machine hides its spaces and agents while keeping its resource line; the rollup light stays visible on the machine header.
 - Resizing the sidebar to 44px shows the rail with space marks and status glyphs plus the `»` button; clicking `»` restores the remembered expanded width.
 - `herdr-app status` reports `"errors": []`.
