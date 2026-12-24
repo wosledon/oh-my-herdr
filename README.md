@@ -1,0 +1,87 @@
+# oh-my-herdr
+
+我的 [Herdr](https://herdr.dev) 侧栏配置：把 Spaces 和 Agents 合并成一棵树（`machine → space → agent`），在机器标题上显示实时资源，用状态指示灯汇总 agent 状态，并补上了在任意 space 下新建 tab/agent 的入口。另外接入了 Step Code（`step`），让它出现在新 tab 菜单和侧栏 agent 树里。
+
+![preview](preview.png)
+
+## 特性
+
+- **单一侧栏树**：机器 → space → agent 三级结构；标题显示 `Spaces N · N agents`；不再有独立的 Agents 栏。
+  - 机器头：保留连接状态、`+`、折叠；第二行显示实时资源；右侧显示该机器所有 agent 的汇总指示灯。
+  - space 行：保留颜色/字母标记、分支尾巴、拖拽排序、右键菜单；右侧显示该 space 的汇总指示灯和 agent 折叠箭头（折叠时显示数量）。
+  - agent 行：缩进挂在所属 space 下，显示程序图标、tab/live 标题、helpers 树、时长、状态标记和 hover pin。
+  - Pinned：有置顶 agent 时在顶部显示 `Pinned` 分组，行内显示 `space · detail`。
+  - 窄侧栏（<160px）进入 rail 模式：显示 space 标记和状态 glyph。
+- **状态指示灯**：`blocked` 显示 `!` 徽标，`working` 显示旋转 spinner，`done` 显示实心点，`idle` 不亮；机器头、space 行和 Pinned 头都是子节点状态的 rollup（`blocked > done > working > idle`）。agent 行右侧保留完整状态标记（含 idle 空心圈）。
+- **机器资源**：机器头第二行显示 `CPU 25% · 15.0/27.7 GB (54%)`，Linux 机器还带 1 分钟 `load`。悬停显示完整 Memory/Load 说明。
+  - Linux/procfs（本机 Linux 或远程 Unix）：每 4 秒读 `/proc/stat`、`/proc/meminfo`、`/proc/loadavg`。
+  - Windows：每 10 秒用 PowerShell 的 `GlobalMemoryStatusEx` + `GetSystemTimes` 采样。
+  - 窗口不可见时暂停采样；失败时保留上次数值；rail 模式不显示资源行。
+- **在 space 下新建**：space 行 hover 或作为当前 space 时右侧显示 `+`，点击打开针对该 space 的新建菜单（不会切换当前 space）；space 右键菜单首项也是 `New tab…`。菜单包含 Terminal、已安装 agent（`1-9` 快捷键）、New space、New worktree…、Open worktree…。
+- **Step Code 集成**：`programs.json` 注册了 `step-code`（名称 Step Code、主题色 SVG 图标、`run: ["step"]`），新 tab 菜单会列出 Step Code；Step 扩展通过 OSC 7501 上报 `app=step-code` 的状态（idle/working/blocked/done/error/clear），侧栏据此显示图标、状态灯和通知。
+
+## 仓库结构
+
+```
+mods/oh-my-herdr-side/          合并后的侧栏模组（从 shipped sheet-side 克隆并扩展）
+mods/agents-by-machine/         可选的独立 Agents 模组（按机器分组，当前布局不再使用）
+layouts/oh-my-herdr.json        本配置使用的布局（克隆自 main）
+integrations/herdr/programs.json        Step Code 的程序表条目
+integrations/herdr/my-icons/step.svg    Step Code 图标（currentColor，随明暗主题变色）
+integrations/step/herdr-status/index.ts Step 状态上报扩展
+RECIPE.md                       完整行为与实现说明
+preview.png                     侧栏截图
+```
+
+## 安装
+
+需要已安装 Herdr（`herdr-app` + `hc`）。
+
+1. 复制模组、布局和 Step 集成文件：
+
+   ```powershell
+   $repo = "C:\path\to\oh-my-herdr"
+   $app = "$env:USERPROFILE\.config\herdr-app"
+   Copy-Item -Recurse -Force "$repo\mods\oh-my-herdr-side" "$app\mods\"
+   Copy-Item -Force "$repo\layouts\oh-my-herdr.json" "$app\layouts\"
+   New-Item -ItemType Directory -Force -Path "$app\my-icons" | Out-Null
+   Copy-Item -Force "$repo\integrations\herdr\my-icons\step.svg" "$app\my-icons\"
+   # 已有 programs.json 时请合并 programs 字段，而不是覆盖
+   Copy-Item -Force "$repo\integrations\herdr\programs.json" "$app\programs.json"
+   New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.stepcode\agent\extensions\herdr-status" | Out-Null
+   Copy-Item -Force "$repo\integrations\step\herdr-status\index.ts" "$env:USERPROFILE\.stepcode\agent\extensions\herdr-status\"
+   ```
+
+2. 切换布局并检查：
+
+   ```powershell
+   herdr-app do layout.switch '{"name":"oh-my-herdr"}'
+   herdr-app check "$env:USERPROFILE\.config\herdr-app\mods\oh-my-herdr-side"
+   herdr-app status
+   ```
+
+   也可以随时用 `ctrl-shift-l` 在布局间切换。
+
+3. 安装后标题栏/侧栏的 `top`、`foot` 仍使用 shipped `sheet-side`；`spaces` 块由 `oh-my-herdr-side` 绘制，原 `agents` 块已从布局中移除。
+
+## 使用
+
+- 新建 space：点击 `Spaces` 标题右侧的 `+`。
+- 在某个 space 下新建：hover 该 space 行（或它处于选中状态）点右侧 `+`，或右键 → `New tab…`。
+- 折叠 space 下的 agents：点击 space 行右侧的箭头；折叠状态会持久保存。
+- 置顶 agent：hover agent 行点击图钉；置顶后出现在顶部 `Pinned` 分组。
+- 资源/负载提示：悬停机器头的资源行可看完整文字说明。
+- Step Code：在新 tab 菜单选择 Step Code，或直接运行 `step`；状态会随 turn 变化自动上报。
+
+## 注意
+
+- `oh-my-herdr-side` 是从 shipped `sheet-side` 克隆的个人模组，不会随 Herdr 更新自动升级；Herdr 更新 `sheet-side` 后需要重新克隆并重新应用 `main.js`/`spaces.js` 的改动。
+- 机器头（以及资源行和机器级指示灯）只在已知至少一台远程机器时显示；只有本机时没有机器头，但 space 和 agent 仍正常显示。
+- 资源采样依赖 procfs（Linux/WSL）或 `powershell.exe`（Windows）；两者都没有的机器不显示资源行。
+- Step 扩展仅在 Herdr 管理的终端（存在 `HC_TERMINAL_ID` 或 `HC_TERMINAL_SOCKET`）且 stdout 是 TTY 时上报；`knownAgents()` 结果每台机器最多缓存一分钟，新加的 `programs.json` 条目最多一分钟后出现在已打开的新 tab 菜单里。
+- 更详细的行为、命令、localStorage 键和验收步骤见 [RECIPE.md](RECIPE.md)。
+
+## 致谢
+
+- 侧栏/菜单实现基于 Herdr 自带的 `sheet-side`、`new-menu` 模组改写。
+- Step Code 状态上报使用 Herdr 的 OSC 7501 agent 协议。
