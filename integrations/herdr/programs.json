@@ -2,12 +2,18 @@
   "programs": {
     "step-code": {
       "name": "Step Code",
-      "icon": "my-icons/step.png",
-      "tint": false,
+      "icon": "my-icons/step.svg",
+      "tint": true,
       "tile": "#1c1d21",
       "color": "#ffffff",
-      "run": ["step"],
-      "match": ["step", "step.exe", "step-code"]
+      "run": [
+        "step"
+      ],
+      "match": [
+        "step",
+        "step.exe",
+        "step-code"
+      ]
     }
   }
 }
