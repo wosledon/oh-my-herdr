@@ -31,7 +31,7 @@
   - space 行显示 workspace 图标（`layers`），tooltip 显示 workspace 文件名和 folder 数；只有 `.vscode/` 而没有 `.code-workspace` 时识别为单根工作区，只显示图标提示，不增加层级。
   - 右键菜单高度自适应内容（最多 480px）；选项超出时在菜单内滚动并显示滚动条（滚轮和 ↑/↓ 都会滚动选中项），不会再被固定高度的弹窗裁掉。
   - 多个 `.code-workspace` 时优先与目录同名的文件，否则按名称排序取第一个；检测每 60 秒/新 space 刷新一次，本地用 `fs`，远程用 `sh`/PowerShell 列目录并 `readTextFile` 读取；folder 折叠状态存 `oh-my-herdr-side.foldedFolders`。
-- **Step Code 集成**：`programs.json` 注册了 `step-code`（名称 Step Code、主题色 SVG 图标、`run: ["step"]`），新 tab 菜单会列出 Step Code；Step 扩展通过 OSC 7501 上报 `app=step-code` 的状态（idle/working/blocked/done/error/clear），侧栏据此显示图标、状态灯和通知。
+- **Step Code 集成**：`programs.json` 注册了 `step-code`（名称 Step Code、主题色 SVG 图标、`run: ["step"]`），新 tab 菜单会列出 Step Code；Step 扩展通过 OSC 7501 上报 `app=step-code` 的状态（idle/working/blocked/done/error/clear），侧栏据此显示图标、状态灯和通知。远程机器需要在各自的 `~/.stepcode/agent/extensions/herdr-status/index.ts` 安装同一扩展，否则远程 `step` 只会显示为普通终端。
 
 ## 仓库结构
 
@@ -77,7 +77,7 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/wos
 - Git 操作：右键 space → `Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`；Pull/Push 会先弹确认框，点确认后浮层立即关闭、Git 在后台执行，执行中的 space/folder 行会转 spinner，完成后 toast 提示。`Switch branch…` 支持输入搜索过滤本地分支（不区分大小写，空格分隔多个关键词），↑/↓ 选择、Enter 切换、Esc 关闭；输入新分支名会出现 `Create branch "<name>"`，底部 `New branch…` 可从当前分支新建并切换（Esc 返回列表）。
 - Changes 面板：顶部 `↻` 刷新、`+` 暂存全部；每个文件右侧 `+`/`−` 暂存或取消暂存；底部输入提交信息后点击 `Commit N` 提交已暂存内容（Enter 也可提交）。
 - 资源/负载提示：悬停机器头的资源行可看完整文字说明。
-- Step Code：在新 tab 菜单选择 Step Code，或直接运行 `step`；状态会随 turn 变化自动上报。
+- Step Code：在新 tab 菜单选择 Step Code，或直接运行 `step`；状态会随 turn 变化自动上报。每台要运行 Step 的远程机器都要把 `integrations/step/herdr-status/index.ts` 复制到 `~/.stepcode/agent/extensions/herdr-status/index.ts`，安装后重启该机器上的 `step` 才会开始上报。
 
 ## 注意
 
@@ -86,7 +86,7 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/wos
 - 资源采样依赖 procfs（Linux/WSL）或 `powershell.exe`（Windows）；两者都没有的机器不显示资源行。
 - Git 的 `Pull` 使用 `git pull --ff-only`，无法快进时会报错并保留现状；`Fetch`/`Pull`/`Push` 通过 `exec` 非交互执行，需要交互认证时请在终端里操作。
 - VS Code 工作区只读取配置文件（不读取 VS Code 实时状态/扩展）；目前只检查 space 当前目录根部的 `.code-workspace` 和 `.vscode/`，多个 `.code-workspace` 取第一个；`folders` 可以指向目录外，但 agent 归组只按实际 `cwd` 匹配；`folders` 里的 `~` 仅本机展开。JSONC 支持注释和尾随逗号。
-- Step 扩展仅在 Herdr 管理的终端（存在 `HC_TERMINAL_ID` 或 `HC_TERMINAL_SOCKET`）且 stdout 是 TTY 时上报；`knownAgents()` 结果每台机器最多缓存一分钟，新加的 `programs.json` 条目最多一分钟后出现在已打开的新 tab 菜单里。
+- Step 扩展仅在 Herdr 管理的终端（存在 `HC_TERMINAL_ID` 或 `HC_TERMINAL_SOCKET`）且 stdout 是 TTY 时上报；它必须安装在运行 Step 的那台机器上（远程机器不会读取本机的 `~/.stepcode`），已运行的远程 `step` 需重启后才会加载扩展。`knownAgents()` 结果每台机器最多缓存一分钟，新加的 `programs.json` 条目最多一分钟后出现在已打开的新 tab 菜单里。
 - 更详细的行为、命令、localStorage 键和验收步骤见 [RECIPE.md](RECIPE.md)。
 
 ## 致谢
