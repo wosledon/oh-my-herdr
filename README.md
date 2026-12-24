@@ -43,42 +43,20 @@ layouts/oh-my-herdr.json        本配置使用的布局（克隆自 main，chan
 integrations/herdr/programs.json        Step Code 的程序表条目
 integrations/herdr/my-icons/step.svg    Step Code 图标（currentColor，随明暗主题变色）
 integrations/step/herdr-status/index.ts Step 状态上报扩展
-RECIPE.md                       完整行为与实现说明
-preview-sidebar.png                     侧栏截图
+README.md                        项目说明与安装方式
+RECIPE.md                        完整行为与实现说明
+preview-sidebar.png              侧栏截图
 ```
 
 ## 安装
 
-需要已安装 Herdr（`herdr-app` + `hc`）。
+需要已安装 Herdr（`herdr-app` + `hc`）。直接对你的 coding agent 说：
 
-1. 复制模组、布局和 Step 集成文件：
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/wosledon/oh-my-herdr
+```
 
-   ```powershell
-   $repo = "C:\path\to\oh-my-herdr"
-   $app = "$env:USERPROFILE\.config\herdr-app"
-   Copy-Item -Recurse -Force "$repo\mods\oh-my-herdr-side" "$app\mods\"
-   Copy-Item -Recurse -Force "$repo\mods\oh-my-herdr-changes" "$app\mods\"
-   Copy-Item -Force "$repo\layouts\oh-my-herdr.json" "$app\layouts\"
-   New-Item -ItemType Directory -Force -Path "$app\my-icons" | Out-Null
-   Copy-Item -Force "$repo\integrations\herdr\my-icons\step.svg" "$app\my-icons\"
-   # 已有 programs.json 时请合并 programs 字段，而不是覆盖
-   Copy-Item -Force "$repo\integrations\herdr\programs.json" "$app\programs.json"
-   New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.stepcode\agent\extensions\herdr-status" | Out-Null
-   Copy-Item -Force "$repo\integrations\step\herdr-status\index.ts" "$env:USERPROFILE\.stepcode\agent\extensions\herdr-status\"
-   ```
-
-2. 切换布局并检查：
-
-   ```powershell
-   herdr-app do layout.switch '{"name":"oh-my-herdr"}'
-   herdr-app check "$env:USERPROFILE\.config\herdr-app\mods\oh-my-herdr-side"
-   herdr-app check "$env:USERPROFILE\.config\herdr-app\mods\oh-my-herdr-changes"
-   herdr-app status
-   ```
-
-   也可以随时用 `ctrl-shift-l` 在布局间切换。
-
-3. 安装后标题栏/侧栏的 `top`、`foot` 仍使用 shipped `sheet-side`；`spaces` 块由 `oh-my-herdr-side` 绘制，原 `agents` 块已从布局中移除；`panel-body` 的 `changes` 块指向 `oh-my-herdr-changes`。
+安装后标题栏/侧栏的 `top`、`foot` 仍使用 shipped `sheet-side`；`spaces` 块由 `oh-my-herdr-side` 绘制，原 `agents` 块已从布局中移除；`panel-body` 的 `changes` 块指向 `oh-my-herdr-changes`。
 
 ## 使用
 
