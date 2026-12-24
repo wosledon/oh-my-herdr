@@ -1,6 +1,6 @@
 // Git overlays opened from the sidebar: confirm Pull/Push and switch branches.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, InputState, Input } from "gpui-base";
 import { closeOverlay, panes, props, spaces, theme } from "herdr";
 import { place } from "./spaces.js";
 import { loadBranches, requestCheckout, requestGitAction } from "./git.js";
@@ -60,12 +60,20 @@ export class GitConfirm {
 export class BranchPicker {
   constructor(options, cx) {
     this.handle = cx.focus_handle();
-    this.handle.focus();
     this.at = 0;
     this.branches = null;
     this.error = null;
     this.loading = true;
+    this.filter = "";
     this.scroll = ScrollHandle.new();
+    this.input = InputState.new({ placeholder: "Search branches…" });
+    this.input.on("change", (_e, cx) => {
+      this.filter = this.input.value();
+      this.at = 0;
+      if (this.filtered().length) this.scroll.scroll_to_item(0);
+      cx.notify();
+    });
+    this.input.on("submit", () => this.pick(this.filtered()[this.at]));
     const id = options.gitBranchPicker?.space;
     this.spaceId = id;
     this.folder = options.gitBranchPicker?.folder ?? null;
@@ -74,20 +82,36 @@ export class BranchPicker {
     if (!this.space || !this.cwd) {
       this.error = "No folder for this space";
       this.loading = false;
+      this.handle.focus();
       return;
     }
     const space = this.space, cwd = this.cwd;
+    this.input.focus();
+    cx.timer.after(600, () => this.input.focus());
     cx.spawn(async cx => {
       try {
         this.branches = await loadBranches(space, cwd);
-        const current = this.branches.findIndex(b => b.current);
-        if (current >= 0) this.at = current;
+        if (this.filter) this.at = 0;
+        else {
+          const current = this.branches.findIndex(b => b.current);
+          if (current >= 0) this.at = current;
+        }
       } catch (e) {
         this.error = String(e.message ?? e);
       } finally {
         this.loading = false;
         cx.notify();
       }
+    });
+  }
+
+  filtered() {
+    const list = this.branches ?? [];
+    const terms = this.filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return list;
+    return list.filter(b => {
+      const name = b.name.toLowerCase();
+      return terms.every(term => name.includes(term));
     });
   }
 
@@ -100,8 +124,10 @@ export class BranchPicker {
   }
 
   render(t) {
-    const list = this.branches ?? [];
+    const list = this.filtered();
+    if (this.at >= list.length) this.at = Math.max(0, list.length - 1);
     const current = list[this.at];
+    const query = this.filter.trim();
     return v_flex().id("git-branches").track_focus(this.handle).size_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "escape") {
@@ -121,10 +147,15 @@ export class BranchPicker {
         .child(div().font_medium().child("Switch branch"))
         .child(div().flex_1())
         .when(Boolean(this.space?.name), el => el.child(div().max_w(110).truncate().child(this.space.name))))
+      .child(h_flex().id("git-branch-search").h(32).mx(3).mb(4).px(8).gap(7).items_center().flex_none().rounded(8)
+        .border_1().border_color(t.accent).bg(t.background)
+        .child(svg("mods/workspace-chrome/search.svg").size(13).flex_none().text_color(t.dim))
+        .child(Input.new(this.input).flex_1().h_full().text_size(12).text_color(t.foreground)))
       .child(v_flex().id("git-branch-list").flex_1().min_h(0).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .when(this.loading, el => el.child(div().p(8).text_color(t.dim).child("Loading branches…")))
         .when(!this.loading && Boolean(this.error), el => el.child(div().p(8).text_color(t.blocked).child(this.error)))
-        .when(!this.loading && !this.error && !list.length, el => el.child(div().p(8).text_color(t.dim).child("No local branches")))
+        .when(!this.loading && !this.error && !list.length, el => el.child(div().p(8).text_color(t.dim)
+          .child(query ? `No branches match "${query}"` : "No local branches")))
         .children(list.map((branch, i) => h_flex().id(`git-branch-${branch.name}`).h(31).px(8).gap(8).rounded(7).flex_none()
           .items_center().cursor_pointer().when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); this.pick(branch); })

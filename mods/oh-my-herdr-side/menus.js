@@ -162,7 +162,7 @@ export class SidebarMenu {
       ...(this.branch ? [copy] : []),
       { label: "Switch branch…", icon: "git-branch", action: () => {
         closeOverlay(props().overlay);
-        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 270, height: 360,
+        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 270, height: 400,
           props: { gitBranchPicker: { space: id } } });
       } },
       { label: "Fetch", icon: "git-branch", action: () => {
@@ -224,7 +224,7 @@ export class SidebarMenu {
       ...(this.branch ? [copy] : []),
       { label: "Switch branch…", icon: "git-branch", action: () => {
         close();
-        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 270, height: 360,
+        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 270, height: 400,
           props: { gitBranchPicker: { space: id, folder } } });
       } },
       { label: "Fetch", icon: "git-branch", action: () => {
