@@ -3,9 +3,9 @@
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, readTextFile } from "herdr";
+import { spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, readTextFile } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -197,6 +197,92 @@ function resourceDetail(r) {
   return parts.join(" · ");
 }
 
+// --- Agents merged into the space tree ----------------------------------------
+
+const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
+const urgency = status => rank[status] ?? 0;
+const pickStatus = (a, b) => urgency(b) > urgency(a) ? b : a;
+const AGENT_CHANGED_KEY = "oh-my-herdr-side.agents.changed";
+const AGENT_HELPERS_KEY = "oh-my-herdr-side.agents.helpers";
+const AGENT_PINS_KEY = "oh-my-herdr-side.agents.pendingPins";
+const FOLDED_SPACES_KEY = "oh-my-herdr-side.foldedSpaces";
+
+const clean = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
+
+function labelsFor(list) {
+  const leads = new Map();
+  for (const pane of panes()) {
+    if (!pane.terminal) continue;
+    const lead = leads.get(pane.tab);
+    if (!lead || (!lead.program?.agent && (pane.program?.agent || (!lead.focused && pane.focused)))) leads.set(pane.tab, pane);
+  }
+  const tabs = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab]));
+  const counts = new Map();
+  for (const a of list) counts.set(a.tab, (counts.get(a.tab) ?? 0) + 1);
+  const labels = new Map();
+  const seen = new Map();
+  for (const a of list) {
+    const tab = tabs.get(a.tab);
+    const many = counts.get(a.tab) > 1;
+    const lead = many ? a : leads.get(a.tab);
+    const program = lead?.program?.name;
+    const live = clean(lead?.title);
+    const path = /^[~/]|^[A-Za-z]:\\/.test((lead?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+    const telling = live && live !== (lead?.terminal ?? lead?.address) && live !== program && !path && !live.includes("@") && live.toLowerCase() !== lead?.program?.key;
+    const label = tab ? ((tab.name === program || !tab.named || many) && telling ? live : tab.name) : a.title || a.program?.name || "";
+    const detail = /^\d+$/.test(label) ? null : label;
+    const key = JSON.stringify([a.space_name, detail]);
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    labels.set(a.address, { label, detail, key });
+  }
+  for (const entry of labels.values()) {
+    if (entry.detail === null && seen.get(entry.key) > 1) entry.detail = entry.label;
+  }
+  return labels;
+}
+
+function age(ms) {
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 1) return "<1m";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+function appIcon(program, size, t) {
+  if (!program?.icon) return null;
+  return program.tint
+    ? svg(program.icon).size(size).flex_none().text_color(t.foreground)
+    : image(program.icon).size(size).flex_none();
+}
+
+function statusMark(t, status, compact = false) {
+  if (status === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
+    .bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_semibold().child(compact ? "!" : "Needs you");
+  const slot = h_flex().w(14).flex_none().items_center().justify_center();
+  if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
+  const dot = div().size(7).rounded_full();
+  if (status === "idle") return slot.child(dot.border(1.5).border_color(t.idle ?? t.dim));
+  return status === "done" ? slot.child(dot.bg(t.done)) : slot;
+}
+
+// Indicator light for a folded group or a parent row: only the states worth a look.
+function rollupLight(t, status) {
+  if (!status || status === "idle") return null;
+  if (status === "blocked") return statusMark(t, "blocked", true);
+  if (status === "working") return statusMark(t, "working", true);
+  if (status === "done") return statusMark(t, "done", true);
+  return null;
+}
+
+function helperChoices() {
+  try {
+    const value = JSON.parse(localStorage.getItem(AGENT_HELPERS_KEY) ?? "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch { return {}; }
+}
+const saveHelperChoices = choices => localStorage.setItem(AGENT_HELPERS_KEY, JSON.stringify(choices));
+
 export class SpaceList {
   constructor(cx, persist) {
     this.persist = persist;
@@ -225,6 +311,18 @@ export class SpaceList {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.resources = new Map();
     this.resourceBusy = new Set();
+    this.foldedSpaces = new Set();
+    try {
+      const stored = JSON.parse(localStorage.getItem(FOLDED_SPACES_KEY) ?? "[]");
+      if (Array.isArray(stored)) this.foldedSpaces = new Set(stored.filter(id => typeof id === "string"));
+    } catch {}
+    this.changed = {};
+    try { this.changed = JSON.parse(localStorage.getItem(AGENT_CHANGED_KEY) ?? "{}"); } catch {}
+    if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
+    this.pendingPins = new Map();
+    this.writingPins = new Set();
+    this.restoringPins = new Set();
+    this.hoveredAgent = null;
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
@@ -304,6 +402,257 @@ export class SpaceList {
       const result = await sampleWindows(machine);
       return result ? { kind: "windows", ...result } : null;
     } catch { return null; }
+  }
+
+  // --- Agents in the tree ------------------------------------------------------
+
+  saveFoldedSpaces() {
+    if (this.persist) localStorage.setItem(FOLDED_SPACES_KEY, JSON.stringify([...this.foldedSpaces]));
+  }
+
+  toggleSpaceFold(id, cx) {
+    this.foldedSpaces.has(id) ? this.foldedSpaces.delete(id) : this.foldedSpaces.add(id);
+    this.saveFoldedSpaces();
+    cx.notify();
+  }
+
+  restorePins(all) {
+    const stored = localStorage.getItem(AGENT_PINS_KEY);
+    if (!stored) return;
+    let pins;
+    try { pins = JSON.parse(stored); } catch { return; }
+    if (!Array.isArray(pins) || !pins.length) return;
+    const live = new Map(all.filter(terminal => terminal.state === "live").map(terminal => [terminal.address, terminal]));
+    const pending = pins.filter(address => {
+      if (typeof address !== "string" || !address) return false;
+      const terminal = live.get(address);
+      if (!terminal || terminal.labels?.["herdr.pinned"]) {
+        this.restoringPins.delete(address);
+        return !terminal;
+      }
+      if (!this.restoringPins.has(address)) {
+        this.restoringPins.add(address);
+        run("terminal.pin", { terminal: address, pinned: true });
+      }
+      return true;
+    });
+    if (pending.length !== pins.length) localStorage.setItem(AGENT_PINS_KEY, JSON.stringify(pending));
+  }
+
+  togglePin(agent, cx) {
+    const request = this.pendingPins.get(agent.address);
+    this.writePin(agent.address, !(request?.visible ? request.pinned : agent.pinned), cx);
+  }
+
+  writePin(address, pinned, cx) {
+    const request = { pinned, accepted: false, visible: true };
+    this.pendingPins.set(address, request);
+    this.hoveredAgent = null;
+    cx.notify();
+    cx.timer.after(4000, cx => {
+      if (this.pendingPins.get(address) !== request) return;
+      request.visible = false;
+      if (request.accepted) this.pendingPins.delete(address);
+      cx.notify();
+    });
+    if (this.writingPins.has(address)) return;
+    this.writingPins.add(address);
+    cx.spawn(async cx => {
+      try {
+        for (let next = this.pendingPins.get(address); next; next = this.pendingPins.get(address)) {
+          let accepted = false;
+          try {
+            const result = await hc(["label", address, `herdr.pinned=${next.pinned ? "1" : ""}`]);
+            accepted = result.code === 0;
+          } catch {}
+          if (this.pendingPins.get(address) !== next) continue;
+          if (accepted && next.visible) next.accepted = true;
+          else this.pendingPins.delete(address);
+          cx.notify();
+          break;
+        }
+      } finally {
+        this.writingPins.delete(address);
+      }
+    });
+  }
+
+  trackAgents(list, now) {
+    let dirty = false;
+    for (const a of list) {
+      const status = a.status === "done" ? "idle" : a.status;
+      const previous = this.changed[a.address];
+      if ((previous?.s ?? previous?.status) === status) continue;
+      this.changed[a.address] = { s: status, at: previous ? now : a.since ?? now };
+      dirty = true;
+    }
+    if (!dirty) return;
+    const addresses = new Set(list.map(a => a.address));
+    for (const [address, entry] of Object.entries(this.changed)) {
+      if (!addresses.has(address) && now - entry.at > 30 * 86400000) delete this.changed[address];
+    }
+    if (this.persist) {
+      const choices = helperChoices();
+      const stale = Object.keys(choices).filter(a => !addresses.has(a) && !(a in this.changed));
+      if (stale.length) { for (const a of stale) delete choices[a]; saveHelperChoices(choices); }
+      localStorage.setItem(AGENT_CHANGED_KEY, JSON.stringify(this.changed));
+    }
+  }
+
+  buildAgentContext() {
+    const all = terminals();
+    if (this.persist) this.restorePins(all);
+    const list = agents().map(agent => {
+      const request = this.pendingPins.get(agent.address);
+      if (!request?.visible) return agent;
+      if (request.accepted && agent.pinned === request.pinned) {
+        this.pendingPins.delete(agent.address);
+        return agent;
+      }
+      return { ...agent, pinned: request.pinned };
+    });
+    const listed = new Map(list.map(a => [a.address, a.status]));
+    const families = new Map();
+    for (const k of all) {
+      if (!k.parent || k.state !== "live") continue;
+      if (!families.has(k.parent)) families.set(k.parent, []);
+      families.get(k.parent).push(k);
+    }
+    const tree = (parent, lead = []) => {
+      const members = families.get(parent) ?? [];
+      return members.flatMap((k, i) => {
+        const last = i === members.length - 1;
+        const status = listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
+        return [{ terminal: k, status, lines: [...lead, last ? "└" : "├"] }, ...tree(k.address, [...lead, last ? "" : "│"])];
+      });
+    };
+    const helpers = new Map(list.map(a => [a.address, tree(a.address)]));
+    const nested = new Set([...helpers.values()].flatMap(ks => ks.map(k => k.terminal.address)));
+    const statusOf = a => [a.status, ...helpers.get(a.address).map(k => k.status)]
+      .reduce((top, next) => pickStatus(top, next), null);
+    const now = Date.now();
+    this.trackAgents(list, now);
+    const spaceById = new Map(spaces().map(s => [s.id, s]));
+    const machineOf = a => spaceById.get(a.space)?.machine ?? (a.address.includes("/") ? a.address.split("/")[0] : null);
+    const items = list.filter(a => !nested.has(a.address) || a.pinned)
+      .map(a => ({ agent: a, state: statusOf(a), kids: helpers.get(a.address) ?? [] }));
+    const bySpace = new Map();
+    const machineStatus = new Map();
+    for (const item of items) {
+      const a = item.agent;
+      let entry = bySpace.get(a.space);
+      if (!entry) { entry = { all: [], visible: [], light: null }; bySpace.set(a.space, entry); }
+      entry.all.push(item);
+      if (!a.pinned) entry.visible.push(item);
+      entry.light = pickStatus(entry.light, item.state);
+      const m = machineOf(a);
+      machineStatus.set(m, pickStatus(machineStatus.get(m) ?? null, item.state));
+    }
+    const pinned = items.filter(i => i.agent.pinned).sort((a, b) =>
+      urgency(b.state) - urgency(a.state)
+      || (this.changed[b.agent.address]?.at ?? 0) - (this.changed[a.agent.address]?.at ?? 0)
+      || b.agent.seq - a.agent.seq);
+    const order = pinned.map(i => i.agent.address);
+    for (const s of spaces()) {
+      const entry = bySpace.get(s.id);
+      if (entry) for (const item of entry.visible) order.push(item.agent.address);
+    }
+    setAgentOrder(order);
+    return {
+      titles: labelsFor(list),
+      listed,
+      helpers,
+      bySpace,
+      machineStatus,
+      pinned,
+      now,
+      shown: focused()?.agent,
+      choices: helperChoices(),
+    };
+  }
+
+  agentRow(t, item, ctx, pinned = false) {
+    const { agent: a, kids } = item;
+    const info = ctx.titles.get(a.address) ?? { label: a.title || a.program?.name || "", detail: null };
+    const { label, detail } = info;
+    const changedAt = this.changed[a.address]?.at ?? a.since ?? ctx.now;
+    const duration = age(ctx.now - changedAt);
+    const pic = appIcon(a.program, 15, t);
+    const forced = kids.some(k => k.status === "blocked");
+    const folded = (ctx.choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
+    const toggle = (_e, cx) => {
+      cx.stop_propagation();
+      saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
+      cx.notify();
+    };
+    const title = pinned ? (a.space_name || label) : (detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label));
+    const helperStatus = kids.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
+    const row = h_flex().id(`tree-agent-${a.address}`).h(30).pl(pinned ? 8 : 30).pr(8).gap(7).rounded(7).flex_none().items_center()
+      .when(a.focused, el => el.bg(t.selected))
+      .hover(s => s.bg(t.hover)).cursor_pointer()
+      .tooltip([a.space_name, detail].filter(Boolean).join(" · "))
+      .on_hover((over, cx) => {
+        if (over) this.hoveredAgent = a.address;
+        else if (this.hoveredAgent === a.address) this.hoveredAgent = null;
+        cx.notify();
+      })
+      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .when(Boolean(pic), el => el.child(div().id(`tree-agent-icon-${a.address}`).flex_none().child(pic)
+        .when(kids.length > 0 && !forced, icon => icon.on_click(toggle))))
+      .child(h_flex().flex_1().min_w(0).items_center().gap(5)
+        .child(div().min_w(0).max_w(pinned && detail ? 112 : 200).truncate().text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(title))
+        .when(pinned && Boolean(detail), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`· ${detail}`))))
+      .when(kids.length > 0, el => el.child(h_flex().id(`tree-helper-fold-${a.address}`).gap(2).flex_none().items_center()
+        .text_size(11.5).text_color(folded ? t[helperStatus] ?? t.dim : t.dim)
+        .when(!forced, btn => btn.h(18).px(3).rounded(4).cursor_pointer()
+          .hover(s => s.bg(t.hover).text_color(t.foreground))
+          .on_click(toggle).tooltip(folded ? "Show helpers" : "Hide helpers"))
+        .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
+        .when(folded, btn => btn.child(String(kids.length)))))
+      .when(this.hoveredAgent === a.address, el => el.child(
+        div().id(`tree-pin-${a.address}`).p(2).rounded(4).flex_none().text_color(t.dim).cursor_pointer()
+          .hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(a.pinned ? "Unpin" : "Pin to the top")
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            this.togglePin(a, cx);
+          })
+          .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
+      .when(this.hoveredAgent !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
+      .child(statusMark(t, a.status, false));
+    return [row, ...(folded ? [] : kids.map(k => this.helperRow(t, a.address, k, ctx, pinned)))];
+  }
+
+  helperRow(t, parent, { terminal: k, status, lines }, ctx, pinned = false) {
+    const pic = appIcon(k.program, 14, t);
+    return h_flex().id(`tree-helper-${parent}-${k.address}`).h(26).pl(pinned ? 24 : 46).pr(8).rounded(7).flex_none().items_center()
+      .when(k.address === ctx.shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+      .on_click(() => run(ctx.listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
+      .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+        .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
+        .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
+      .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
+      .child(div().flex_1().min_w(0).truncate().text_color(k.address === ctx.shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(statusMark(t, status, false));
+  }
+
+  pinnedItems(t, ctx) {
+    if (!ctx.pinned.length) return [];
+    const folded = this.foldedSpaces.has("pinned");
+    const light = rollupLight(t, ctx.pinned.reduce((top, item) => pickStatus(top, item.state), null));
+    const head = h_flex().id("tree-pinned").h(26).flex_none().px(8).gap(7).items_center().rounded(7)
+      .text_size(11).text_color(t.dim).hover(s => s.bg(t.hover)).cursor_pointer()
+      .tooltip(folded ? "Show pinned agents" : "Hide pinned agents")
+      .on_click((_e, cx) => this.toggleSpaceFold("pinned", cx))
+      .child(h_flex().w(15).flex_none().items_center().justify_center()
+        .child(svg("mods/workspace-chrome/pin.svg").size(13).text_color(t.dim)))
+      .child(div().font_medium().truncate().text_color(t.muted).child("Pinned"))
+      .child(div().flex_1())
+      .when(Boolean(light), el => el.child(light))
+      .child(div().flex_none().text_color(t.dim).child(String(ctx.pinned.length)))
+      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim));
+    if (folded) return [head];
+    return [head, ...ctx.pinned.flatMap(item => this.agentRow(t, item, ctx, true))];
   }
 
   save(key, value) {
@@ -577,18 +926,36 @@ export class SpaceList {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
-  // The rows, under a header per machine once one isn't this computer.
+  // The rows: Pinned, then a header per machine once one isn't this computer,
+  // then each space and the agents under it.
   grouped(t, collapsed, sp, ms, colors) {
     const rows = this.ordered(sp, ms);
     const fromIndex = this.pressed === null ? -1 : sp.findIndex(s => s.id === this.pressed);
+    const ctx = collapsed ? null : this.buildAgentContext();
+    if (ctx) {
+      const ids = new Set(sp.map(s => s.id));
+      let dirty = false;
+      for (const id of [...this.foldedSpaces]) {
+        if (id === "pinned") { if (!ctx.pinned.length) { this.foldedSpaces.delete(id); dirty = true; } continue; }
+        if (!ids.has(id)) { this.foldedSpaces.delete(id); dirty = true; }
+      }
+      if (dirty) this.saveFoldedSpaces();
+    }
     const draw = r => {
       const fill = markFill(t, colors[r.w.id]);
-      return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp);
+      return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp, ctx);
+    };
+    const childrenFor = r => {
+      if (collapsed) return [];
+      const entry = ctx.bySpace.get(r.w.id);
+      if (!entry || !entry.visible.length || this.foldedSpaces.has(r.w.id)) return [];
+      return entry.visible.flatMap(item => this.agentRow(t, item, ctx, false));
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
-    // children, and machine headers, login notes and loading rows count too.
+    // children, and pinned rows, machine headers, login notes and loading rows count too.
     this.activeAt = -1;
-    let before = 0;
+    const out = [];
+    if (ctx) out.push(...this.pinnedItems(t, ctx));
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
       const layout = ms.find(k => k.name === m)?.layout;
@@ -597,12 +964,16 @@ export class SpaceList {
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
-      if (loading(null) && !rows.length) return [loadingRow(null)];
-      this.activeAt = rows.findIndex(r => r.w.active);
-      return rows.map(draw);
+      if (loading(null) && !rows.length) return out.length ? [...out, loadingRow(null)] : [loadingRow(null)];
+      for (const r of rows) {
+        if (r.w.active) this.activeAt = out.length;
+        out.push(draw(r));
+        out.push(...childrenFor(r));
+      }
+      return out;
     }
     const machineNames = [null, ...remote];
-    return machineNames.flatMap((m) => {
+    for (const m of machineNames) {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
@@ -614,6 +985,7 @@ export class SpaceList {
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const res = this.resources.get(m ?? "");
       const summary = resourceSummary(res);
+      const light = collapsed ? null : rollupLight(t, ctx?.machineStatus.get(m) ?? null);
       const headTop = h_flex().h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
         .when(collapsed, el => el.justify_center())
         .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
@@ -632,6 +1004,7 @@ export class SpaceList {
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
+          .when(Boolean(light), el => el.child(light))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const head = v_flex().id(`machine-${m ?? "local"}`).flex_none()
@@ -656,7 +1029,6 @@ export class SpaceList {
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
         .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));
-      if (!collapsed && rebuilt) { before += 1; return [head]; }
       const cell = collapsed ? railCell : (el) => el;
       const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
         .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
@@ -666,12 +1038,27 @@ export class SpaceList {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
-      const first = folded ? -1 : mine.findIndex(r => r.w.active);
-      if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
-      before += items.length;
-      return items;
-    });
+      let items;
+      if (!collapsed && rebuilt) {
+        items = [cell(head)];
+      } else if (folded) {
+        items = [cell(head), ...guidance];
+      } else if (mine.length) {
+        const mineItems = [];
+        let activeRel = -1;
+        for (const r of mine) {
+          if (r.w.active) activeRel = mineItems.length;
+          mineItems.push(draw(r));
+          mineItems.push(...childrenFor(r));
+        }
+        items = [cell(head), ...guidance, ...mineItems];
+        if (activeRel >= 0) this.activeAt = out.length + 1 + guidance.length + activeRel;
+      } else {
+        items = [cell(head), ...guidance, loading(m) ? loadingRow(m) : cell(empty)];
+      }
+      out.push(...items);
+    }
+    return out;
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
@@ -703,10 +1090,14 @@ export class SpaceList {
       .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t, fill, fromIndex, sp) {
+  row({ w, i, g, tree }, t, fill, fromIndex, sp, ctx) {
     const on = w.active;
     const emoji = EMOJI.exec(w.name)?.[0];
     const letters = lettersOn();
+    const entry = ctx?.bySpace.get(w.id);
+    const visible = entry?.visible ?? [];
+    const spaceFolded = this.foldedSpaces.has(w.id);
+    const light = rollupLight(t, entry?.light);
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -757,7 +1148,15 @@ export class SpaceList {
           .when(!tree && !letters, el => el.child(h_flex().w(15).flex_none().items_center().justify_center()
             .child(emoji ? div().text_size(13).child(emoji) : div().size(9).rounded(3).bg(fill))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1()),
+          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .when(Boolean(light), el => el.child(h_flex().flex_none().w(14).items_center().justify_center().child(light)))
+          .when(visible.length > 0, el => el.child(h_flex().id(`space-agents-${w.id}`).flex_none().gap(2).items_center()
+            .when(spaceFolded, btn => btn.child(div().text_size(10.5).text_color(t.dim).child(String(visible.length))))
+            .child(svg(`mods/workspace-chrome/chevron-${spaceFolded ? "right" : "down"}.svg`).size(11).text_color(t.dim))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { cx.stop_propagation(); this.toggleSpaceFold(w.id, cx); })
+            .tooltip(spaceFolded ? "Show agents" : "Hide agents"))),
       );
   }
 

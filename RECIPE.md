@@ -1,32 +1,70 @@
 # Oh My Herdr Sidebar
 
-A two-mod sidebar setup for Herdr. The Spaces column keeps its machine groups ("This computer", `bsi`, `rhome`, ...) and now shows each machine's live CPU, memory and load average under its header. The Agents column groups agents by machine, with each row naming its space followed by its tab or live title; pinned agents stay in a Pinned group on top.
+A merged Herdr sidebar: Spaces and Agents are one tree — machine → space → agent. Machine headers keep their live CPU/memory/load line, each space row shows its agent rollup light and a fold chevron, and each agent sits under its space with its own status light, age, helpers and pin. Pinned agents sit in a Pinned group on top.
 
 ![Oh My Herdr Sidebar](preview.png)
 
 ## What you see
 
-### Spaces column (`oh-my-herdr-side`, `part: "spaces"`)
+### Heading
 
-Everything in the shipped Spaces list is unchanged: machine headers with monitor/server icon, connected dot, `+` button and fold chevron; space rows with color/letter marks, branch/ahead/behind tails, drag reorder and right-click menu; rail mode below 160px.
+"Spaces" with the space count and, when there are agents, `· N agents` (for example `Spaces 7 · 7 agents`) in 11.5px medium dim text, with the 26px New space `+` button on the right. There is no separate Agents column or heading.
 
-- **Machine resources** appear on a second line inside each machine header (10px dim text, 13px line height, indented under the machine name): `CPU 6% · 15.7/27.7 GB (57%)` for this computer, and `CPU 1% · 3.3/23.5 GB (14%) · load 0.04` for a Linux machine. Memory is used/total GB plus percent; `load` is the 1-minute load average where `/proc/loadavg` exists. The line truncates and its tooltip spells it out: `CPU 6% · Memory 15.7 / 27.7 GB (57%) · Load average (1m) 0.04`.
-- The resource line stays visible when the machine group is folded; it is hidden in rail mode.
-- Folding, expanding, hovering, the `+` button and the machine tooltip work on the whole header including the resource line.
+### Machine headers
 
-### Agents column (`agents-by-machine`)
+A header per machine (this computer first, then remote machines by name), unchanged from the shipped Spaces list: monitor/server icon, machine name, disconnected/rebuilt state, `+` button, connection dot and fold chevron. It folds all spaces and agents on that machine.
 
-- **Heading** (30px high, 8px side padding, 6px top margin): "Agents" in 11.5px medium dim text, the agent count in dim, and a blocked count in `blocked` ("1 needs you"). On the right is a 14px `layers` icon tinted dim, tooltip "Grouped by machine".
-- **Machine group headers** (28px high, 4px top margin, 8px side padding, 7px gap, 7px radius, hover `theme().hover`): a 15px icon slot (13px `monitor` for this computer, `server` for remote machines, `pin` for Pinned), the machine name in 11.5px medium muted, a flex spacer, the group count in dim, and a 12px chevron. A folded group with a non-idle urgent state shows a compact mark ("!" pill, spinner or dot) before the count. No resource line here.
-- **Agent rows** (30px high, 8px side padding, 7px gap, 7px radius): focused rows use `theme().selected`, hover `theme().hover`. 15px program icon, 13px space-name title (max 112px when a detail follows), then a dim `· detail` (tab name or live title, falling back to the program name for an unnamed numbered tab). Hover replaces the age with a 13px `pin`/`pin-off` button; otherwise the age since the last state change shows in 11.5px dim (`<1m`, `22m`, `5d`).
-- **Status marks** at the right edge: `blocked` "Needs you" pill (10.5px semibold, `blocked` on `blocked + "26"`, 18px high, 5px radius), `working` 12px spinner in `working` (900ms), `idle` 7px ring in `idle`/`dim`, `done` 7px dot in `done`.
-- **Helpers** (live terminals whose `parent` is the agent): 26px rows indented 28px with 1.5px `input` tree lines, 14px icon, 13px name and status mark. Parents with helpers show an 11px chevron and, folded, the helper count tinted by the most urgent helper state.
-- **Empty state**: "Agents show up here once they report their status." in 12px dim text with an 18px line height.
-- **Rail** (sidebar narrower than 160px): centered 36x26 agent cells with 15px icon and compact status mark, tooltip "space · tab", plus a 28px "»" button to expand the sidebar.
+- **Agent rollup light** sits just before the connection dot: `blocked` shows a compact "!" pill in `blocked` on `blocked + "26"`, `working` a 12px spinner in `working`, `done` a 7px dot in `done`; `idle` shows no light. It is the highest urgency over all agents on that machine (helpers included, pinned included).
+- **Machine resources** appear on a second line (10px dim text, 13px line height, indented under the machine name): `CPU 25% · 15.0/27.7 GB (54%)` for this computer and `CPU 3% · 3.4/23.5 GB (14%) · load 0.04` for a Linux machine. Memory is used/total GB plus percent; `load` is the 1-minute load average where `/proc/loadavg` exists. The line truncates and its tooltip spells it out (`CPU 25% · Memory 15.0 / 27.7 GB (54%) · Load average (1m) 0.04`). It stays visible when the machine is folded; rail mode hides it.
+
+### Space rows
+
+The shipped space row: color dot or letter/emoji mark, name, git tail (repo/branch/ahead/behind only when unusual), active highlight, drag reorder within the machine, right-click space menu, and worktree rows nested under their repo. Below 160px the rail shows the same compact space marks with the space status glyph.
+
+Added on the right of each expanded space row:
+
+- **Agent rollup light** for that space (same blocked/working/done marks; `idle` shows no light), taken over all agents in the space including helpers and pinned agents.
+- **Fold chevron** (11px, down when open, right when folded) and the visible agent count when folded, only when the space has non-pinned agents. Clicking the chevron toggles the agents under that space and does not select or drag the space; the fold is remembered.
+- A space with no agents, or with only pinned agents (shown in Pinned), has no chevron; a space with only pinned agents still shows its rollup light.
+
+### Agent rows
+
+Indented 30px under their space row, 30px high, 8px right padding, 7px radius; focused rows use `theme().selected`, hover `theme().hover`.
+
+- 15px program icon (tinted SVG in foreground, or an image); clicking the icon folds/unfolds helpers when the agent has helpers and none is blocked.
+- 13px title: the agent's tab name or live title, falling back to the program name for an unnamed numbered tab; 11.5px dim age since the last state change (`<1m`, `22m`, `5d`) at the right.
+- Hovering replaces the age with a 13px `pin`/`pin-off` button (`Pin to the top` / `Unpin`).
+- Status mark at the right edge: `blocked` "Needs you" pill (10.5px semibold, `blocked` on `blocked + "26"`, 18px high, 5px radius), `working` 12px spinner in `working` (900ms), `idle` 7px ring in `idle`/`dim`, `done` 7px dot in `done`.
+- Helpers (live terminals whose `parent` is the agent) draw as 26px rows indented 46px with 1.5px `input` tree lines, 14px icon, 13px name and status mark. A parent with helpers shows an 11px chevron and, folded, the helper count tinted by the most urgent helper state.
+
+### Pinned group
+
+When any agent is pinned, a 26px `Pinned` header (13px pin icon, label, rollup light, count, fold chevron) appears above the machine headers, followed by its agents at 8px left padding. Pinned rows show `space · detail` and keep helpers, age, hover pin and status mark; pinned agents are removed from their space's nested rows. The Pinned fold is remembered under the same folded-spaces store.
+
+### Empty and loading states
+
+Unchanged from the shipped Spaces list: loading rows, "New space there" empty machine rows, and login guidance with Copy.
 
 ## How it behaves
 
-### Machine resources (in `oh-my-herdr-side/spaces.js`)
+### Tree and ordering
+
+- Machine order is this computer first, then remote machines sorted by name, matching the shipped Spaces list. Inside a machine, spaces keep their order (worktrees under their repo). Agents inside a space keep `agents()` order (tab, pane).
+- Pinned agents are sorted by urgency (`blocked > done > working > idle`), then change time, then `seq`, and are shown only in the Pinned group.
+- Nested kept sub-agents (sub-agents that also have a pane and are in `agents()`) appear in their parent's helper tree, not as top-level rows, unless pinned.
+- `setAgentOrder` publishes the tree order (Pinned first, then spaces in order with their visible agents) so `agent.next`, `agent.prev` and `agent.select` follow the display.
+- Agent clicks run `pane.focus {pane}`; helper clicks run `pane.focus {terminal}` when the helper is a listed agent, else `terminal.peek {terminal}`.
+- The heading count uses `spaces().length` and `agents().length`; it is purely derived from live data. No NeedsYou state is persisted: every light is computed on render from `agents()`, `spaces()` and helper terminals (`blocked > done > working > idle`).
+
+### Folding and pins
+
+- Machine folds use the shipped `machines.folded` key in this mod's `localStorage`.
+- Space agent folds and the Pinned fold persist in `oh-my-herdr-side.foldedSpaces` (space ids plus `"pinned"`); stale ids are dropped on render.
+- Helper folds persist in `oh-my-herdr-side.agents.helpers`; the default comes from the layout option `helpers === "folded"`, and a blocked helper always shows.
+- Pin clicks write `herdr.pinned` through `hc(["label", address, ...])` with an optimistic pending state (`oh-my-herdr-side.agents.pendingPins`) and a 4-second feedback window; `terminal.pin` restores pending pins for terminals that have not reported the label yet.
+- Agent state-change times are tracked in `oh-my-herdr-side.agents.changed` for the age column; a 30-second timer refreshes ages while the window is visible.
+
+### Machine resources
 
 - `SpaceList` samples machines on a 2-second timer that checks which machines are due, paused while the window is not visible and skipped during `herdr-app check` (`checking()`).
 - Machines sampled are this computer plus every remote machine with a ready layout or a space: machine headers only render once a remote machine is known, so nothing is sampled while only this computer exists.
@@ -35,39 +73,36 @@ Everything in the shipped Spaces list is unchanged: machine headers with monitor
 - When sampling fails, the last known values stay on screen and the machine is retried on its next interval; a machine that never answers shows no resource line.
 - Windows sampling starts a short PowerShell process (about 0.7-1.8s) every 10 seconds; Linux sampling is three small file reads every 4 seconds.
 
-### Agents grouping (in `agents-by-machine/main.js`)
-
-- Groups are Pinned (if any), then "This computer" for agents whose space is on this machine, then remote machines sorted by name. Agents inside a group keep `agents()` order (space, tab, pane). Pinned agents are removed from their machine group and sorted by urgency, then change time, then `seq`. The display order is published with `setAgentOrder` so `agent.next`, `agent.prev` and `agent.select` follow it.
-- An agent's machine comes from its space's `machine` field in `spaces()`; if the space is not listed yet, the prefix of a remote address (`bsi/t3`) is used.
-- Clicking an agent row runs `pane.focus {pane}`; a helper row runs `pane.focus {terminal}` when the helper is a listed agent, else `terminal.peek {terminal}`.
-- Clicking a group header folds/unfolds it, persisted in `localStorage` under `agents-by-machine.folded`; folds for machines with no agents left are dropped.
-- Helper folds persist under `agents-by-machine.helpers`; the default comes from the layout option `helpers === "folded"`, and a blocked helper always shows.
-- The pin button writes `herdr.pinned` through `hc(["label", address, ...])` with an optimistic pending state (`agents-by-machine.pendingPins`) and a 4-second feedback window; `terminal.pin` restores pending pins.
-- The age column refreshes on a 30-second timer while the window is visible. The "»" rail button toggles the sidebar like the shipped sidebar: remembers expanded width per layout under `shared(["sidebar.width", layout])`, folds to 44px (76px on macOS), expands back, or hides the sidebar when the layout option `sidebar_button` is "hide" and the layout has a `sheet-left-margin` node.
-
 ## Built from
 
 - **Layout**: clone Herdr's `main` layout (`herdr-app do layout.clone '{"name":"main","as":"oh-my-herdr"}'`), then:
-  - change the `spaces` block (id `spaces`, `weight: 1`, `min: 90`) to `{"mod":"oh-my-herdr-side","props":{"part":"spaces"}}`;
-  - change the `agents` block (id `agents`, `weight: 1`, `min: 90`) to `{"mod":"agents-by-machine"}`;
-  - leave the sidebar `top`, `foot` blocks and everything else on the shipped mods (`sheet-side` parts `top`/`foot`, `sheet-tabs`, `sheet-pane`, `files`, `changes`).
-- **`mods/agents-by-machine/`**: `mod.json` (`{"place":"none","title":"Agents by Machine"}`) and `main.js`, default-exporting `AgentsByMachine extends View`. Imports `div, image, svg, View` from `gpui-kit`; `v_flex, h_flex` from `gpui-base`; `agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, window, layout, layoutOptions, checking, hc` from `herdr`. Commands: `pane.focus`, `terminal.peek`, `terminal.pin`, `layout.resize`, `layout.show`, `layout.hide`, plus `hc label`. Assets: shipped `mods/workspace-chrome/{spinner,chevron-down,chevron-right,pin,pin-off,layers,monitor,server}.svg`. Adapted from the shipped `sheet-side` agents list. LocalStorage keys: `agents-by-machine.{changed,folded,helpers,pendingPins}`.
-- **`mods/oh-my-herdr-side/`**: a clone of the shipped `sheet-side` (`herdr-app do mod.clone '{"name":"sheet-side","as":"oh-my-herdr-side"}'`; `mod.clone` rewrote its self-opening overlay mod names). `main.js`, `menus.js`, `sidebar.js` and `agents.js` are the clone's unchanged files; `spaces.js` adds the resource helper functions (`parseLinuxStat`, `parseLinuxMem`, `parseLoad`, `cpuFromCounters`, `sampleWindows`, `resourceSummary`, `resourceDetail`, `WINDOWS_RESOURCE_SCRIPT`), `SpaceList` resource state/methods (`resourceMachines`, `refreshResources`, `sampleResource`), the `readTextFile` import, and the second resource line in the machine header. Commands used: the shipped space actions plus `exec("powershell", ...)`; files read: `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`. The `spaces` block keeps `props.part = "spaces"`, so only the Spaces part of the clone is used; top/foot remain the original `sheet-side`.
+  - point the `spaces` block (id `spaces`, `weight: 1`, `min: 90`) at `{"mod":"oh-my-herdr-side","props":{"part":"spaces"}}`;
+  - remove the separate `agents` block from `sidebar-lists` (the merged mod now draws agents under spaces);
+  - leave sidebar `top`, `foot` and the rest on the shipped mods (`sheet-side` parts `top`/`foot`, `sheet-tabs`, `sheet-pane`, `files`, `changes`).
+- **`mods/oh-my-herdr-side/`**: a clone of the shipped `sheet-side` (`herdr-app do mod.clone '{"name":"sheet-side","as":"oh-my-herdr-side"}'`; `mod.clone` rewrote its self-opening overlay mod names).
+  - `main.js`: heading changed to `Spaces N · N agents`; the rest of the shell is the clone's.
+  - `menus.js`, `sidebar.js`, `agents.js`: the clone's unchanged files (`agents.js` is imported by `main.js` but the layout only uses `part: "spaces"`).
+  - `spaces.js`: adds machine resource sampling and the machine-header resource line; merges agents into the tree. New helpers: `parseLinuxStat`, `parseLinuxMem`, `parseLoad`, `cpuFromCounters`, `sampleWindows`, `resourceSummary`, `resourceDetail`, `WINDOWS_RESOURCE_SCRIPT`; agent helpers `labelsFor`, `age`, `appIcon`, `statusMark`, `rollupLight`, `helperChoices`, `saveHelperChoices`; `SpaceList` methods `resourceMachines`, `refreshResources`, `sampleResource`, `buildAgentContext`, `agentRow`, `helperRow`, `pinnedItems`, `trackAgents`, `restorePins`, `togglePin`, `writePin`, `toggleSpaceFold`, `saveFoldedSpaces`. Imports `image` from `gpui-kit` and `agents, terminals, focused, setAgentOrder, readTextFile` from `herdr` in addition to the shipped imports.
+  - Commands used: the shipped space actions plus `pane.focus`, `terminal.peek`, `terminal.pin`, `exec("powershell", ...)`, `hc(["label", ...])`. Files read: `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`.
+- **`mods/agents-by-machine/`**: kept in the repo as an optional standalone Agents mod (machine-grouped agents, no resources). The merged layout no longer uses it.
+- **LocalStorage keys**: `oh-my-herdr-side.foldedSpaces`, `oh-my-herdr-side.agents.changed`, `oh-my-herdr-side.agents.helpers`, `oh-my-herdr-side.agents.pendingPins`; machine folds stay `machines.folded`.
 
 ## Watch out
 
-- The machine header and its resource line only render when at least one remote machine is known (shipped Spaces behavior). With only this computer there is no machine header to show resources under.
-- The clone `oh-my-herdr-side` is a personal mod and will not receive Herdr's updates; if Herdr updates `sheet-side`, re-clone and re-apply the `spaces.js` resource patch.
-- Resource sampling assumes procfs on Unix-like machines (Linux, WSL) and `powershell.exe` on Windows; a machine with neither shows no resource line. Windows sampling starts a PowerShell process every 10 seconds; Linux sampling is three small file reads every 4 seconds.
-- Windows CPU is averaged over a 250ms sample; Linux CPU is averaged over the interval between samples. Load average is only shown for procfs machines.
-- Machine fold state for the cloned spaces mod lives in that mod's own `localStorage` (`machines.folded`), separate from the shipped `sheet-side`; space colors and sidebar width stay in shared state, so they remain shared with the other `sheet-side` parts.
-- Agents are grouped by machine in `agents-by-machine`; the two mods are independent, so either can be swapped out without breaking the other.
+- The machine header, its resource line and its rollup light only render when at least one remote machine is known (shipped Spaces behavior). With only this computer there is no machine header, though space rows and nested agents still appear.
+- The clone `oh-my-herdr-side` is a personal mod and will not receive Herdr's updates; if Herdr updates `sheet-side`, re-clone and re-apply the `main.js` heading change and the `spaces.js` resource + merged-agent patches.
+- Resource sampling assumes procfs on Unix-like machines (Linux, WSL) and `powershell.exe` on Windows; a machine with neither shows no resource line.
+- Space row fold chevron is the only part of a space row that toggles agents; clicking elsewhere selects the space and dragging reorders it. Agent rows are not drag targets.
+- Pinned agents appear only in the Pinned group. A space containing only pinned agents shows its rollup light but no chevron.
+- Indicator lights hide `idle` (no light) to keep the tree quiet; agent rows still show the idle ring.
+- Machine fold state for the cloned mod lives in its own `localStorage` (`machines.folded`), separate from the shipped `sheet-side`; space colors and sidebar width stay in shared state.
 
 ## Done when
 
-- `herdr-app check` passes for both `mods/agents-by-machine` and `mods/oh-my-herdr-side`.
-- With the cloned layout active, the Spaces column shows "This computer" (`CPU 6% · 15.7/27.7 GB (57%)`), `bsi` (`CPU 1% · 3.3/23.5 GB (14%) · load 0.04`) and `rhome` (`CPU 9% · 8.3/30.5 GB (27%) · load 1.16`) under their headers, updating on their intervals; hovering a resource line shows the spelled-out detail.
-- The Agents column shows "Agents 7" with the layers icon, then "This computer" (1), `bsi` (4: coyote, ura, horsefly, BSI.Koala) and `rhome` (2: anex, blog-craft) with no resource line; each agent row shows its space name, dim `· detail`, icon, age and status mark.
-- Folding a machine group in either column keeps its header behavior (the Spaces resource line stays visible); folding state survives a restart.
-- Resizing the sidebar to 44px shows both rails with icons and the "»" button; clicking "»" restores the remembered expanded width.
+- `herdr-app check` passes for `mods/oh-my-herdr-side`.
+- With the cloned layout active, the sidebar shows `Spaces 7 · 7 agents`, then machine headers with resource lines (`This computer` `CPU 25% · 15.0/27.7 GB (54%)`, `bsi` `CPU 3% · 3.4/23.5 GB (14%) · load 0.04`, `rhome` `CPU 8% · 8.4/30.5 GB (28%) · load 0.74`) and rollup lights; there is no separate Agents column.
+- Each space shows its agent under it (`oh-my-herdr` → `Read ~/.config/herdr...`; `coyote` → `upload file to oss failed...`; `ura`, `horsefly`, `BSI.Koala`, `anex`, `blog-craft`), with the space chevron folding/unfolding its agents and the folded state surviving a restart.
+- Pinning an agent moves it into a top `Pinned` group with `space · detail`, and unpinning returns it under its space.
+- Folding a machine hides its spaces and agents while keeping its resource line; the rollup light stays visible on the machine header.
+- Resizing the sidebar to 44px shows the rail with space marks and status glyphs plus the `»` button; clicking `»` restores the remembered expanded width.
 - `herdr-app status` reports `"errors": []`.

@@ -115,7 +115,9 @@ export default class SheetSide extends View {
         if (e.pressed_button !== "left") this.cancelSpaceDrag(cx);
       })
       .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
-      .child(this.heading(t, narrow ? "" : "Spaces").mt(1).mx(narrow ? 0 : 8)
+      .child(this.heading(t, narrow ? "" : h_flex().gap(6).items_center().child("Spaces")
+        .child(div().text_color(t.dim).opacity(0.8).child(String(allSpaces.length)))
+        .when(agents().length > 0, el => el.child(div().text_color(t.dim).opacity(0.8).child(`· ${agents().length} agents`)))).mt(1).mx(narrow ? 0 : 8)
         .when(narrow, el => el.justify_center().px(0))
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new"))))
       .child(v_flex().id("sheet-spaces").flex_1().min_h(0).px(narrow ? 0 : 8)
