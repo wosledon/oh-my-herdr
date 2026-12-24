@@ -124,8 +124,8 @@ Step Code (`step`) is wired into Herdr so it appears in the new-tab menu and rep
 ## Done when
 
 - `herdr-app check` passes for `mods/oh-my-herdr-side`.
-- With the cloned layout active, the sidebar shows `Spaces 7 · 7 agents`, then machine headers with resource lines (`This computer` `CPU 25% · 15.0/27.7 GB (54%)`, `bsi` `CPU 3% · 3.4/23.5 GB (14%) · load 0.04`, `rhome` `CPU 8% · 8.4/30.5 GB (28%) · load 0.74`) and rollup lights; there is no separate Agents column.
-- Each space shows its agent under it (`oh-my-herdr` → `Read ~/.config/herdr...`; `coyote` → `upload file to oss failed...`; `ura`, `horsefly`, `BSI.Koala`, `anex`, `blog-craft`), with the space chevron folding/unfolding its agents and the folded state surviving a restart.
+- With the cloned layout active, the sidebar shows `Spaces N · N agents`, then machine headers with resource lines (for example `This computer` `CPU 25% · 15.0/27.7 GB (54%)`, and a remote Linux machine `CPU 3% · 3.4/23.5 GB (14%) · load 0.04`) and rollup lights; there is no separate Agents column.
+- Each space shows its agent under it (for example `oh-my-herdr` → `Read ~/.config/herdr...`, and other spaces with their own agent titles), with the space chevron folding/unfolding its agents and the folded state surviving a restart.
 - Hovering a space row (or its active state) shows the `+` button; clicking it opens the new-tab popup for that space, and choosing Terminal or an agent runs `tab.new` with that space's id. The space right-click menu shows `New tab…` as its first item.
 - Pinning an agent moves it into a top `Pinned` group with `space · detail`, and unpinning returns it under its space.
 - Starting `step` inside a Herdr terminal shows a `Step Code` row with its brand icon and the idle ring in the space tree; `herdr-app ls` reports `status: "idle"`, `app: "step-code"`; the new-tab menu lists `Step Code` as installed (with a `3` shortcut) and starts it with `argv: ["step"]`.
