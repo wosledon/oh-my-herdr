@@ -50,10 +50,18 @@ preview-sidebar.png              侧栏截图
 
 ## 安装
 
-需要已安装 Herdr（`herdr-app` + `hc`）。直接对你的 coding agent 说：
+需要已安装 Herdr（`herdr-app` + `hc`）。本仓库同时包含 mod 和 layout，直接对你的 coding agent 说：
+
+作为 mod 添加：
 
 ```text
 Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/wosledon/oh-my-herdr
+```
+
+作为 layout 添加：
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/wosledon/oh-my-herdr
 ```
 
 安装后标题栏/侧栏的 `top`、`foot` 仍使用 shipped `sheet-side`；`spaces` 块由 `oh-my-herdr-side` 绘制，原 `agents` 块已从布局中移除；`panel-body` 的 `changes` 块指向 `oh-my-herdr-changes`。
