@@ -780,7 +780,7 @@ export class SpaceList {
 
   folderMenu(space, group) {
     const g = group.path ? this.git[JSON.stringify([space.machine ?? null, group.path])] : null;
-    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 340 : 110,
+    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 520 : 110,
       props: { menu: "folder", space: space.id, folder: group.path } });
   }
 
@@ -1167,7 +1167,7 @@ export class SpaceList {
         }
       }
     }
-    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 340 : 260,
+    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 520 : 260,
       props: { menu: "space", space: w.id, ...(worktreeFolder ? { worktreeFolder } : {}) } });
   }
 

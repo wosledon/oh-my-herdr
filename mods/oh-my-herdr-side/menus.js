@@ -268,8 +268,8 @@ export class SidebarMenu {
     const menu = this.options.menu === "space" ? this.spaceItems()
       : this.options.menu === "folder" ? this.folderItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
-    return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).max_h(320).p(5).bg(t.popover).text_size(12.8)
-      .overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
+    return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).max_h(480).p(5).bg(t.popover).text_size(12.8)
+      .overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
       .on_key_down((e, cx) => {
         if (e.key === "escape") {
           if (this.colors) { this.colors = false; this.colorAt = -1; }

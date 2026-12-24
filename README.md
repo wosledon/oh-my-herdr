@@ -29,7 +29,7 @@
   - folder 行的脏徽标可点击打开该 folder 的 Changes；右键 folder 行有 `New tab…`、`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`、`New worktree`、`Open worktree` 菜单（worktree 操作针对该 folder 自己的仓库）。纯工作区（space 根目录不是 git 仓库）的 space 右键菜单也会显示 `New worktree (<folder>)` / `Open worktree (<folder>)`，默认指向第一个 git 工作区文件夹。
   - agent 按各自 pane 的 `cwd` 用最长前缀匹配归到 folder；不在任何 folder 下的 agent 放在 `Other` 分组；Pinned 仍在顶部，取消置顶后回到对应 folder；方向键顺序同步为 folder 分组顺序。
   - space 行显示 workspace 图标（`layers`），tooltip 显示 workspace 文件名和 folder 数；只有 `.vscode/` 而没有 `.code-workspace` 时识别为单根工作区，只显示图标提示，不增加层级。
-  - 右键菜单高度自适应内容，最多 320px；选项超出时在菜单内滚动（滚轮和 ↑/↓ 都会滚动选中项），不会再被固定高度的弹窗裁掉。
+  - 右键菜单高度自适应内容（最多 480px）；选项超出时在菜单内滚动并显示滚动条（滚轮和 ↑/↓ 都会滚动选中项），不会再被固定高度的弹窗裁掉。
   - 多个 `.code-workspace` 时优先与目录同名的文件，否则按名称排序取第一个；检测每 60 秒/新 space 刷新一次，本地用 `fs`，远程用 `sh`/PowerShell 列目录并 `readTextFile` 读取；folder 折叠状态存 `oh-my-herdr-side.foldedFolders`。
 - **Step Code 集成**：`programs.json` 注册了 `step-code`（名称 Step Code、主题色 SVG 图标、`run: ["step"]`），新 tab 菜单会列出 Step Code；Step 扩展通过 OSC 7501 上报 `app=step-code` 的状态（idle/working/blocked/done/error/clear），侧栏据此显示图标、状态灯和通知。
 
