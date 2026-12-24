@@ -1,7 +1,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
+import { closeOverlay, exec, keys, machines, notify, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
+import { copyBranch, requestOpenChanges, runGitAction } from "./git.js";
 
 export function formatShortcut(keys, mac) {
   const labels = mac
@@ -70,18 +71,22 @@ export class SidebarMenu {
     }
     const space = spaces().find(s => s.id === options.space);
     const cwd = space && place(space, panes());
+    this.branch = space?.branch ?? null;
     if (!cwd) return;
     cx.spawn(async cx => {
       try {
         const on = space.machine;
-        const [top, common] = await Promise.all([
+        const [top, common, branch] = await Promise.all([
           exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd, on }),
           exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on }),
+          exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on }),
         ]);
+        if (branch.code === 0) this.branch = branch.stdout.trim().replace(/^refs\/heads\//, "");
+        else if (branch.code === 1) this.branch = null;
         if (top.code === 0 && common.code === 0) {
           this.git = common.stdout.replace(/\n$/, "") === `${top.stdout.replace(/\n$/, "")}/.git` ? "main" : "linked";
-          cx.notify();
         }
+        cx.notify();
       } catch {}
     });
   }
@@ -110,6 +115,8 @@ export class SidebarMenu {
 
   spaceItems() {
     const { space: id } = this.options;
+    const space = spaces().find(s => s.id === id);
+    const cwd = space && place(space, panes());
     const command = (label, icon, name) => ({ label, icon, hint: formatShortcut(keys().find(b => b.section === "global"
       && (b.action === name || b.action === `${name}:${id}`))?.keys, window()?.platform === "macos"), action: () => {
       closeOverlay(props().overlay);
@@ -121,14 +128,58 @@ export class SidebarMenu {
         ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
         props: { space: id, action } });
     } });
+    const confirmGit = (action, label) => ({ label, icon: "git-branch", action: () => {
+      closeOverlay(props().overlay);
+      openOverlay({ mod: "oh-my-herdr-side", kind: "dialog", width: 430, height: 230,
+        props: { gitConfirm: { space: id, action } } });
+    } });
+    const copy = { label: "Copy branch", icon: "git-branch", action: (cx) => {
+      const branch = this.branch ?? space?.branch;
+      if (branch) {
+        copyBranch(branch, cx);
+        closeOverlay(props().overlay);
+        return;
+      }
+      cx.spawn(async cx => {
+        try {
+          const r = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd, on: space?.machine });
+          const name = r.code === 0 ? r.stdout.trim() : "";
+          if (name) {
+            copyBranch(name, cx);
+            closeOverlay(props().overlay);
+          } else notify({ title: "Copy branch", body: "Not on a branch (detached HEAD)", level: "warning", timeout: 3000 });
+        } catch (e) {
+          notify({ title: "Copy branch failed", body: String(e.message ?? e), level: "error", timeout: 4000 });
+        }
+      });
+    } };
+    const gitItems = this.git ? [
+      { label: "Open Changes", icon: "git-compare", separated: true, action: () => {
+        closeOverlay(props().overlay);
+        requestOpenChanges(id);
+      } },
+      ...(this.branch ? [copy] : []),
+      { label: "Switch branch…", icon: "git-branch", action: () => {
+        closeOverlay(props().overlay);
+        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 270, height: 360,
+          props: { gitBranchPicker: { space: id } } });
+      } },
+      { label: "Fetch", icon: "git-branch", action: () => {
+        closeOverlay(props().overlay);
+        if (space && cwd) runGitAction(space, cwd, "fetch");
+      } },
+      confirmGit("pull", "Pull"),
+      confirmGit("push", "Push"),
+      ...(this.git ? [{ ...worktree("New worktree", "new"), separated: true }, worktree("Open worktree", "open")] : []),
+      ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
+    ] : [];
     return [
       { label: "New tab…", icon: "plus", action: () => {
         closeOverlay(props().overlay);
         openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 250, height: 512, props: { newMenu: true, space: id } });
       } },
       command("Rename", "square-pen", "space.rename"),
-      ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
-      ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
+      ...gitItems,
       { label: "Color", icon: "circle-check", action: () => { this.colors = !this.colors; this.colorAt = -1; } },
       { ...command("Close", "x", "space.close"), separated: true },
     ];
@@ -159,7 +210,7 @@ export class SidebarMenu {
             : (this.colorAt + (e.key === "right" ? 1 : count - 1)) % count;
         } else if (e.key === "enter") {
           if (this.colors && this.colorAt >= 0) this.chooseColor(PALETTE[this.colorAt][0]);
-          else menu[this.at]?.action();
+          else menu[this.at]?.action(cx);
         } else return;
         cx.stop_propagation();
         cx.notify();
@@ -170,7 +221,7 @@ export class SidebarMenu {
           .text_color(t.foreground).when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
           .on_click((_e, cx) => {
             this.at = i;
-            item.action();
+            item.action(cx);
             cx.notify();
           })
           .child(icon(item.icon, 14).text_color(t.muted))

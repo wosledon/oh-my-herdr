@@ -1,6 +1,6 @@
 # oh-my-herdr
 
-我的 [Herdr](https://herdr.dev) 侧栏配置：把 Spaces 和 Agents 合并成一棵树（`machine → space → agent`），在机器标题上显示实时资源，用状态指示灯汇总 agent 状态，并补上了在任意 space 下新建 tab/agent 的入口。另外接入了 Step Code（`step`），让它出现在新 tab 菜单和侧栏 agent 树里。
+我的 [Herdr](https://herdr.dev) 侧栏配置：把 Spaces 和 Agents 合并成一棵树（`machine → space → agent`），在机器标题上显示实时资源，用状态指示灯汇总 agent 状态，并补上了在任意 space 下新建 tab/agent 的入口。侧栏还接入了 Git 状态与常用操作，Changes 面板支持逐文件暂存和提交。另外接入了 Step Code（`step`），让它出现在新 tab 菜单和侧栏 agent 树里。
 
 ![preview](preview-sidebar.png)
 
@@ -18,14 +18,21 @@
   - Windows：每 10 秒用 PowerShell 的 `GlobalMemoryStatusEx` + `GetSystemTimes` 采样。
   - 窗口不可见时暂停采样；失败时保留上次数值；rail 模式不显示资源行。
 - **在 space 下新建**：space 行 hover 或作为当前 space 时右侧显示 `+`，点击打开针对该 space 的新建菜单（不会切换当前 space）；space 右键菜单首项也是 `New tab…`。菜单包含 Terminal、已安装 agent（`1-9` 快捷键）、New space、New worktree…、Open worktree…。
+- **Git 状态与操作**：
+  - space 行显示分支/仓库尾巴（`main`/`master` 仅在脏时显示；worktree 隐藏重复的仓库名）；`↑N` 用绿色、`↓N` 用红色。
+  - 未提交改动显示琥珀色 `±N`（有冲突时显示红色 `!N`），tooltip 列出 `staged / unstaged / untracked / conflicted` 明细；点击徽标会切到该 space 并打开 Changes 面板。
+  - space 右键菜单新增：`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`（Pull 使用 `--ff-only`，Pull/Push 前有确认框；结果用 toast 提示）。
+  - 状态通过 `git status --porcelain=v2 --branch -z` 采集，本地仓库用 `watchFolder` 刷新，远程仓库在命令/agent turn 结束或轮询时刷新；`--no-optional-locks` + `core.fsmonitor=false` 避免反复触发索引 watch。
+- **增强的 Changes 面板**（`oh-my-herdr-changes`，克隆自 shipped `changes`）：在原有文件列表和 diff 预览上增加分支 tooltip、刷新按钮、`Stage all`、逐文件 `Stage`/`Unstage`，提交改为只提交已暂存内容（按钮显示 `Commit N`，未暂存时禁用）；提交/暂存后同步刷新侧栏状态。
 - **Step Code 集成**：`programs.json` 注册了 `step-code`（名称 Step Code、主题色 SVG 图标、`run: ["step"]`），新 tab 菜单会列出 Step Code；Step 扩展通过 OSC 7501 上报 `app=step-code` 的状态（idle/working/blocked/done/error/clear），侧栏据此显示图标、状态灯和通知。
 
 ## 仓库结构
 
 ```
-mods/oh-my-herdr-side/          合并后的侧栏模组（从 shipped sheet-side 克隆并扩展）
+mods/oh-my-herdr-side/          合并后的侧栏模组（从 shipped sheet-side 克隆并扩展；git.js/git-ui.js 为 Git 状态与操作）
+mods/oh-my-herdr-changes/       增强的 Changes 面板（从 shipped changes 克隆，支持暂存/取消暂存/提交）
 mods/agents-by-machine/         可选的独立 Agents 模组（按机器分组，当前布局不再使用）
-layouts/oh-my-herdr.json        本配置使用的布局（克隆自 main）
+layouts/oh-my-herdr.json        本配置使用的布局（克隆自 main，changes 块指向 oh-my-herdr-changes）
 integrations/herdr/programs.json        Step Code 的程序表条目
 integrations/herdr/my-icons/step.svg    Step Code 图标（currentColor，随明暗主题变色）
 integrations/step/herdr-status/index.ts Step 状态上报扩展
@@ -43,6 +50,7 @@ preview-sidebar.png                     侧栏截图
    $repo = "C:\path\to\oh-my-herdr"
    $app = "$env:USERPROFILE\.config\herdr-app"
    Copy-Item -Recurse -Force "$repo\mods\oh-my-herdr-side" "$app\mods\"
+   Copy-Item -Recurse -Force "$repo\mods\oh-my-herdr-changes" "$app\mods\"
    Copy-Item -Force "$repo\layouts\oh-my-herdr.json" "$app\layouts\"
    New-Item -ItemType Directory -Force -Path "$app\my-icons" | Out-Null
    Copy-Item -Force "$repo\integrations\herdr\my-icons\step.svg" "$app\my-icons\"
@@ -57,12 +65,13 @@ preview-sidebar.png                     侧栏截图
    ```powershell
    herdr-app do layout.switch '{"name":"oh-my-herdr"}'
    herdr-app check "$env:USERPROFILE\.config\herdr-app\mods\oh-my-herdr-side"
+   herdr-app check "$env:USERPROFILE\.config\herdr-app\mods\oh-my-herdr-changes"
    herdr-app status
    ```
 
    也可以随时用 `ctrl-shift-l` 在布局间切换。
 
-3. 安装后标题栏/侧栏的 `top`、`foot` 仍使用 shipped `sheet-side`；`spaces` 块由 `oh-my-herdr-side` 绘制，原 `agents` 块已从布局中移除。
+3. 安装后标题栏/侧栏的 `top`、`foot` 仍使用 shipped `sheet-side`；`spaces` 块由 `oh-my-herdr-side` 绘制，原 `agents` 块已从布局中移除；`panel-body` 的 `changes` 块指向 `oh-my-herdr-changes`。
 
 ## 使用
 
@@ -70,18 +79,22 @@ preview-sidebar.png                     侧栏截图
 - 在某个 space 下新建：hover 该 space 行（或它处于选中状态）点右侧 `+`，或右键 → `New tab…`。
 - 折叠 space 下的 agents：点击 space 行右侧的箭头；折叠状态会持久保存。
 - 置顶 agent：hover agent 行点击图钉；置顶后出现在顶部 `Pinned` 分组。
+- Git 状态：space 行上的 `±N`/`!N` 徽标可点击打开该 space 的 Changes 面板；悬停可看暂存/未暂存/未跟踪/冲突明细。
+- Git 操作：右键 space → `Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`；Pull/Push 会先弹确认框。
+- Changes 面板：顶部 `↻` 刷新、`+` 暂存全部；每个文件右侧 `+`/`−` 暂存或取消暂存；底部输入提交信息后点击 `Commit N` 提交已暂存内容（Enter 也可提交）。
 - 资源/负载提示：悬停机器头的资源行可看完整文字说明。
 - Step Code：在新 tab 菜单选择 Step Code，或直接运行 `step`；状态会随 turn 变化自动上报。
 
 ## 注意
 
-- `oh-my-herdr-side` 是从 shipped `sheet-side` 克隆的个人模组，不会随 Herdr 更新自动升级；Herdr 更新 `sheet-side` 后需要重新克隆并重新应用 `main.js`/`spaces.js` 的改动。
+- `oh-my-herdr-side` 是从 shipped `sheet-side` 克隆的个人模组，`oh-my-herdr-changes` 是从 shipped `changes` 克隆的个人模组，都不会随 Herdr 更新自动升级；Herdr 更新后需要重新克隆并重新应用改动。
 - 机器头（以及资源行和机器级指示灯）只在已知至少一台远程机器时显示；只有本机时没有机器头，但 space 和 agent 仍正常显示。
 - 资源采样依赖 procfs（Linux/WSL）或 `powershell.exe`（Windows）；两者都没有的机器不显示资源行。
+- Git 的 `Pull` 使用 `git pull --ff-only`，无法快进时会报错并保留现状；`Fetch`/`Pull`/`Push` 通过 `exec` 非交互执行，需要交互认证时请在终端里操作。
 - Step 扩展仅在 Herdr 管理的终端（存在 `HC_TERMINAL_ID` 或 `HC_TERMINAL_SOCKET`）且 stdout 是 TTY 时上报；`knownAgents()` 结果每台机器最多缓存一分钟，新加的 `programs.json` 条目最多一分钟后出现在已打开的新 tab 菜单里。
 - 更详细的行为、命令、localStorage 键和验收步骤见 [RECIPE.md](RECIPE.md)。
 
 ## 致谢
 
-- 侧栏/菜单实现基于 Herdr 自带的 `sheet-side`、`new-menu` 模组改写。
+- 侧栏/菜单实现基于 Herdr 自带的 `sheet-side`、`new-menu`、`changes` 模组改写。
 - Step Code 状态上报使用 Herdr 的 OSC 7501 agent 协议。

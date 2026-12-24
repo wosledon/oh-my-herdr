@@ -357,7 +357,7 @@
                           "id": "changes",
                           "type": "block",
                           "content": {
-                            "mod": "changes",
+                            "mod": "oh-my-herdr-changes",
                             "props": {
                               "bare": true
                             }

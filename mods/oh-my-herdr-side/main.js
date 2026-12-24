@@ -4,6 +4,7 @@ import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme,
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import NewMenu from "./new-menu.js";
+import { BranchPicker, GitConfirm } from "./git-ui.js";
 import { SpaceList } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
@@ -12,6 +13,8 @@ export default class SheetSide extends View {
     const options = props();
     if (options?.newMenu) { this.newMenu = new NewMenu(options, cx); return; }
     if (options?.menu) { this.menu = new SidebarMenu(options, cx); return; }
+    if (options?.gitConfirm) { this.gitConfirm = new GitConfirm(options, cx); return; }
+    if (options?.gitBranchPicker) { this.gitBranchPicker = new BranchPicker(options, cx); return; }
     this.part = options?.part ?? "spaces";
     const persist = !checking();
     if (this.part === "spaces") {
@@ -152,6 +155,8 @@ export default class SheetSide extends View {
 
   render() {
     const t = theme();
+    if (this.gitConfirm) return this.gitConfirm.render(t);
+    if (this.gitBranchPicker) return this.gitBranchPicker.render(t);
     if (this.newMenu) return this.newMenu.render(t);
     if (this.menu) return this.menu.render(t);
     const root = layout();
