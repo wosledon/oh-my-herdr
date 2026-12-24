@@ -315,7 +315,7 @@ export default class Changes extends View {
   }
 
   bumpGit() {
-    setShared(GIT_TICK, Date.now());
+    setShared(GIT_TICK, JSON.stringify({ at: Date.now(), on: this.on ?? null, cwd: this.root ?? null, nonce: Math.random() }));
   }
 
   commit(cx) {

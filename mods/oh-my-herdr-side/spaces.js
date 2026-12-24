@@ -7,7 +7,7 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, readTextFile } from "herdr";
-import { GIT_TICK, OPEN_CHANGES, STATUS_ARGS, parseStatusV2, requestOpenChanges } from "./git.js";
+import { GIT_ACTION, GIT_TICK, OPEN_CHANGES, STATUS_ARGS, checkoutBranch, parseStatusV2, requestOpenChanges, runGitAction } from "./git.js";
 import { detectWorkspace, matchFolder } from "./workspace.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -343,6 +343,7 @@ export class SpaceList {
     this.hoveredSpace = null;
     this.openChanges = null;
     this.openChangesNonce = shared(OPEN_CHANGES)?.nonce ?? null;
+    this.gitActionNonce = shared(GIT_ACTION)?.nonce ?? null;
     this.gitRefreshTick = shared(GIT_TICK) ?? null;
     this.workspaces = new Map();
     this.workspacePending = new Set();
@@ -796,9 +797,23 @@ export class SpaceList {
     if (tick && tick !== this.gitRefreshTick) {
       this.gitRefreshTick = tick;
       const keys = Object.keys(this.git);
-      if (keys.length) this.refreshGit(keys, cx);
+      if (keys.length) {
+        let target = null;
+        if (typeof tick === "string") {
+          try { target = JSON.parse(tick); } catch {}
+        }
+        let hit = null;
+        if (target?.cwd) {
+          const on = target.on ?? null;
+          const key = JSON.stringify([on, target.cwd]);
+          const gitDir = JSON.stringify([on, target.cwd.replace(/[\\/]+$/, "") + "/.git"]);
+          hit = keys.filter(k => k === key || this.git[k]?.repo === key || this.git[k]?.repo === gitDir);
+        }
+        this.refreshGit(hit?.length ? hit : keys, cx);
+      }
     }
     this.handleOpenChanges();
+    this.handleGitAction(cx, sp, ps);
     const wsDue = this.workspaceDue(now, sp, ps);
     if (wsDue.size) this.refreshWorkspaces(wsDue, cx);
     const due = this.due(now, sp, ps, ms);
@@ -875,6 +890,20 @@ export class SpaceList {
     run("layout.select", { stack: "panel-body", child: "changes" });
     run("layout.show", { id: "panel" });
     this.openChanges = null;
+  }
+
+  // Menus and confirm dialogs ask the persistent copy to run Git, so the action,
+  // its toast, and the refresh survive the overlay closing immediately.
+  handleGitAction(cx, sp, ps) {
+    const req = shared(GIT_ACTION);
+    if (!req?.nonce || req.nonce === this.gitActionNonce) return;
+    this.gitActionNonce = req.nonce;
+    if (!req.at || Date.now() - req.at > 10000) return;
+    const space = sp.find(s => s.id === req.space);
+    const cwd = req.folder ?? (space && place(space, ps));
+    if (!space || !cwd) return;
+    if (req.branch) cx.spawn(async () => { try { await checkoutBranch(space, cwd, req.branch); } catch {} });
+    else if (req.action) cx.spawn(async () => { try { await runGitAction(space, cwd, req.action); } catch {} });
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a

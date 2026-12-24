@@ -2,6 +2,7 @@
 import { exec, notify, setShared } from "herdr";
 
 export const GIT_TICK = "oh-my-herdr.gitRefresh";
+export const GIT_ACTION = "oh-my-herdr-side.gitAction";
 export const OPEN_CHANGES = "oh-my-herdr-side.openChanges";
 
 // --no-optional-locks and core.fsmonitor=false keep status from writing the
@@ -47,12 +48,27 @@ export function parseStatusV2(text) {
   return { branch, ahead, behind, ...counts };
 }
 
-export function bumpGitRefresh() {
-  setShared(GIT_TICK, Date.now());
+export function bumpGitRefresh(location = null) {
+  const value = location
+    ? JSON.stringify({ at: Date.now(), on: location.on ?? null, cwd: location.cwd ?? null, nonce: Math.random() })
+    : Date.now();
+  setShared(GIT_TICK, value);
 }
 
 export function requestOpenChanges(spaceId, folder = null) {
   setShared(OPEN_CHANGES, { space: spaceId, folder, nonce: `${Date.now()}-${Math.random()}`, at: Date.now() });
+}
+
+function requestAction(payload) {
+  setShared(GIT_ACTION, { ...payload, nonce: `${Date.now()}-${Math.random()}`, at: Date.now() });
+}
+
+export function requestGitAction(spaceId, folder, action) {
+  requestAction({ space: spaceId, folder: folder ?? null, action });
+}
+
+export function requestCheckout(spaceId, folder, branch) {
+  requestAction({ space: spaceId, folder: folder ?? null, branch });
 }
 
 export function copyBranch(branch, cx) {
@@ -84,9 +100,9 @@ export async function runGitAction(space, cwd, action) {
       notify({ title: `git ${action} done`, body: firstLine(output) || "Up to date", level: "success", timeout: 3500 });
     }
   } catch (e) {
-    notify({ title: `git ${action} failed`, body: String(e.message ?? e), level: "error", timeout: 6000 });
+    try { notify({ title: `git ${action} failed`, body: String(e.message ?? e), level: "error", timeout: 6000 }); } catch {}
   }
-  bumpGitRefresh();
+  try { bumpGitRefresh({ on: space.machine ?? null, cwd }); } catch {}
 }
 
 export async function loadBranches(space, cwd) {
@@ -109,10 +125,10 @@ export async function checkoutBranch(space, cwd, branch) {
       return false;
     }
     notify({ title: "Switched branch", body: branch, level: "success", timeout: 2500 });
-    bumpGitRefresh();
-    return true;
   } catch (e) {
-    notify({ title: "Checkout failed", body: String(e.message ?? e), level: "error", timeout: 6000 });
+    try { notify({ title: "Checkout failed", body: String(e.message ?? e), level: "error", timeout: 6000 }); } catch {}
     return false;
   }
+  try { bumpGitRefresh({ on: space.machine ?? null, cwd }); } catch {}
+  return true;
 }

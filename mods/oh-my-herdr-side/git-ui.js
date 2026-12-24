@@ -3,7 +3,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { closeOverlay, panes, props, spaces, theme } from "herdr";
 import { place } from "./spaces.js";
-import { checkoutBranch, loadBranches, runGitAction } from "./git.js";
+import { loadBranches, requestCheckout, requestGitAction } from "./git.js";
 
 export class GitConfirm {
   constructor(_options, cx) {
@@ -12,7 +12,7 @@ export class GitConfirm {
     this.busy = false;
   }
 
-  async confirm() {
+  confirm() {
     if (this.busy) return;
     const p = props() ?? {};
     const { space: id, action, folder } = p.gitConfirm ?? {};
@@ -20,7 +20,7 @@ export class GitConfirm {
     const cwd = folder ?? (space && place(space, panes()));
     if (!space || !cwd) { closeOverlay(p.overlay); return; }
     this.busy = true;
-    await runGitAction(space, cwd, action);
+    requestGitAction(id, folder ?? null, action);
     closeOverlay(p.overlay);
   }
 
@@ -67,8 +67,10 @@ export class BranchPicker {
     this.loading = true;
     this.scroll = ScrollHandle.new();
     const id = options.gitBranchPicker?.space;
+    this.spaceId = id;
+    this.folder = options.gitBranchPicker?.folder ?? null;
     this.space = spaces().find(s => s.id === id);
-    this.cwd = options.gitBranchPicker?.folder ?? (this.space && place(this.space, panes()));
+    this.cwd = this.folder ?? (this.space && place(this.space, panes()));
     if (!this.space || !this.cwd) {
       this.error = "No folder for this space";
       this.loading = false;
@@ -89,11 +91,11 @@ export class BranchPicker {
     });
   }
 
-  async pick(branch) {
+  pick(branch) {
     if (!branch || this.busy) return;
     if (branch.current) { closeOverlay(props().overlay); return; }
     this.busy = true;
-    await checkoutBranch(this.space, this.cwd, branch.name);
+    requestCheckout(this.spaceId, this.folder, branch.name);
     closeOverlay(props().overlay);
   }
 

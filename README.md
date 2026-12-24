@@ -21,7 +21,7 @@
 - **Git 状态与操作**：
   - space 行显示分支/仓库尾巴（`main`/`master` 仅在脏时显示；worktree 隐藏重复的仓库名）；`↑N` 用绿色、`↓N` 用红色。
   - 未提交改动显示琥珀色 `±N`（有冲突时显示红色 `!N`），tooltip 列出 `staged / unstaged / untracked / conflicted` 明细；点击徽标会切到该 space 并打开 Changes 面板。
-  - space 右键菜单新增：`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`（Pull 使用 `--ff-only`，Pull/Push 前有确认框；结果用 toast 提示）。
+  - space 右键菜单新增：`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`（Pull 使用 `--ff-only`，Pull/Push 前有确认框；确认/选择分支后浮层立即关闭，由常驻侧栏副本在后台执行 Git，完成后用 toast 提示结果并定向刷新状态）。
   - 状态通过 `git status --porcelain=v2 --branch -z` 采集，本地仓库用 `watchFolder` 刷新，远程仓库在命令/agent turn 结束或轮询时刷新；`--no-optional-locks` + `core.fsmonitor=false` 避免反复触发索引 watch。
 - **增强的 Changes 面板**（`oh-my-herdr-changes`，克隆自 shipped `changes`）：在原有文件列表和 diff 预览上增加分支 tooltip、刷新按钮、`Stage all`、逐文件 `Stage`/`Unstage`，提交改为只提交已暂存内容（按钮显示 `Commit N`，未暂存时禁用）；提交/暂存后同步刷新侧栏状态。
 - **VS Code 工作区**：
@@ -87,7 +87,7 @@ preview-sidebar.png                     侧栏截图
 - VS Code 工作区：在 space 目录放 `.code-workspace` 后，space 下会出现 workspace folder 行；folder 行显示自己的 Git 尾巴，点脏徽标打开该 folder 的 Changes，右键有 Git/新建菜单；点 folder 行/箭头折叠，点 folder 右侧 `+` 在该目录新建 tab/agent；无 agent 的 folder 也会显示。
 - 置顶 agent：hover agent 行点击图钉；置顶后出现在顶部 `Pinned` 分组。
 - Git 状态：space 行上的 `±N`/`!N` 徽标可点击打开该 space 的 Changes 面板；悬停可看暂存/未暂存/未跟踪/冲突明细。
-- Git 操作：右键 space → `Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`；Pull/Push 会先弹确认框。
+- Git 操作：右键 space → `Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`；Pull/Push 会先弹确认框，点确认后浮层立即关闭、Git 在后台执行，完成后 toast 提示。
 - Changes 面板：顶部 `↻` 刷新、`+` 暂存全部；每个文件右侧 `+`/`−` 暂存或取消暂存；底部输入提交信息后点击 `Commit N` 提交已暂存内容（Enter 也可提交）。
 - 资源/负载提示：悬停机器头的资源行可看完整文字说明。
 - Step Code：在新 tab 菜单选择 Step Code，或直接运行 `step`；状态会随 turn 变化自动上报。

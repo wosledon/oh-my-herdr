@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { closeOverlay, exec, keys, machines, notify, openOverlay, panes, props, run, setShared, shared, spaces, window } from "herdr";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place } from "./spaces.js";
-import { copyBranch, requestOpenChanges, runGitAction } from "./git.js";
+import { copyBranch, requestGitAction, requestOpenChanges } from "./git.js";
 
 export function formatShortcut(keys, mac) {
   const labels = mac
@@ -166,8 +166,8 @@ export class SidebarMenu {
           props: { gitBranchPicker: { space: id } } });
       } },
       { label: "Fetch", icon: "git-branch", action: () => {
+        if (space && cwd) requestGitAction(id, null, "fetch");
         closeOverlay(props().overlay);
-        if (space && cwd) runGitAction(space, cwd, "fetch");
       } },
       confirmGit("pull", "Pull"),
       confirmGit("push", "Push"),
@@ -228,8 +228,8 @@ export class SidebarMenu {
           props: { gitBranchPicker: { space: id, folder } } });
       } },
       { label: "Fetch", icon: "git-branch", action: () => {
+        if (space && cwd) requestGitAction(id, folder, "fetch");
         close();
-        if (space && cwd) runGitAction(space, cwd, "fetch");
       } },
       confirmGit("pull", "Pull"),
       confirmGit("push", "Push"),
