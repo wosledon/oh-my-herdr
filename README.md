@@ -26,9 +26,10 @@
 - **增强的 Changes 面板**（`oh-my-herdr-changes`，克隆自 shipped `changes`）：在原有文件列表和 diff 预览上增加分支 tooltip、刷新按钮、`Stage all`、逐文件 `Stage`/`Unstage`，提交改为只提交已暂存内容（按钮显示 `Commit N`，未暂存时禁用）；提交/暂存后同步刷新侧栏状态。
 - **VS Code 工作区**：
   - space 当前目录存在 `*.code-workspace` 时自动识别为多根工作区，解析 JSONC 的 `folders`（`path` / `name` / `uri`，相对路径按 workspace 文件所在目录解析），在 space 与 agent 之间增加一层 folder 行：folder 图标、名称、与 space 相同的 Git 尾巴（repo/branch、绿色 `↑` / 红色 `↓`、琥珀 `±N` 或红色 `!N` 脏徽标）、rollup 指示灯、折叠箭头、agent 数，以及 `+`（在该 folder 里新建 tab/agent）。
-  - folder 行的脏徽标可点击打开该 folder 的 Changes；右键 folder 行有 `New tab…`、`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push` 菜单（与 space 的 Git 菜单一致）。
+  - folder 行的脏徽标可点击打开该 folder 的 Changes；右键 folder 行有 `New tab…`、`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`、`New worktree`、`Open worktree` 菜单（worktree 操作针对该 folder 自己的仓库）。纯工作区（space 根目录不是 git 仓库）的 space 右键菜单也会显示 `New worktree (<folder>)` / `Open worktree (<folder>)`，默认指向第一个 git 工作区文件夹。
   - agent 按各自 pane 的 `cwd` 用最长前缀匹配归到 folder；不在任何 folder 下的 agent 放在 `Other` 分组；Pinned 仍在顶部，取消置顶后回到对应 folder；方向键顺序同步为 folder 分组顺序。
   - space 行显示 workspace 图标（`layers`），tooltip 显示 workspace 文件名和 folder 数；只有 `.vscode/` 而没有 `.code-workspace` 时识别为单根工作区，只显示图标提示，不增加层级。
+  - 右键菜单高度自适应内容，最多 320px；选项超出时在菜单内滚动（滚轮和 ↑/↓ 都会滚动选中项），不会再被固定高度的弹窗裁掉。
   - 多个 `.code-workspace` 时优先与目录同名的文件，否则按名称排序取第一个；检测每 60 秒/新 space 刷新一次，本地用 `fs`，远程用 `sh`/PowerShell 列目录并 `readTextFile` 读取；folder 折叠状态存 `oh-my-herdr-side.foldedFolders`。
 - **Step Code 集成**：`programs.json` 注册了 `step-code`（名称 Step Code、主题色 SVG 图标、`run: ["step"]`），新 tab 菜单会列出 Step Code；Step 扩展通过 OSC 7501 上报 `app=step-code` 的状态（idle/working/blocked/done/error/clear），侧栏据此显示图标、状态灯和通知。
 
@@ -84,7 +85,7 @@ preview-sidebar.png                     侧栏截图
 - 新建 space：点击 `Spaces` 标题右侧的 `+`。
 - 在某个 space 下新建：hover 该 space 行（或它处于选中状态）点右侧 `+`，或右键 → `New tab…`。
 - 折叠 space 下的 agents：点击 space 行右侧的箭头；折叠状态会持久保存。
-- VS Code 工作区：在 space 目录放 `.code-workspace` 后，space 下会出现 workspace folder 行；folder 行显示自己的 Git 尾巴，点脏徽标打开该 folder 的 Changes，右键有 Git/新建菜单；点 folder 行/箭头折叠，点 folder 右侧 `+` 在该目录新建 tab/agent；无 agent 的 folder 也会显示。
+- VS Code 工作区：在 space 目录放 `.code-workspace` 后，space 下会出现 workspace folder 行；folder 行显示自己的 Git 尾巴，点脏徽标打开该 folder 的 Changes，右键有 Git、worktree（New/Open worktree）和新建菜单；点 folder 行/箭头折叠，点 folder 右侧 `+` 在该目录新建 tab/agent；无 agent 的 folder 也会显示。
 - 置顶 agent：hover agent 行点击图钉；置顶后出现在顶部 `Pinned` 分组。
 - Git 状态：space 行上的 `±N`/`!N` 徽标可点击打开该 space 的 Changes 面板；悬停可看暂存/未暂存/未跟踪/冲突明细。
 - Git 操作：右键 space → `Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`；Pull/Push 会先弹确认框，点确认后浮层立即关闭、Git 在后台执行，执行中的 space/folder 行会转 spinner，完成后 toast 提示。`Switch branch…` 支持输入搜索过滤本地分支（不区分大小写，空格分隔多个关键词），↑/↓ 选择、Enter 切换、Esc 关闭；输入新分支名会出现 `Create branch "<name>"`，底部 `New branch…` 可从当前分支新建并切换（Esc 返回列表）。

@@ -780,7 +780,7 @@ export class SpaceList {
 
   folderMenu(space, group) {
     const g = group.path ? this.git[JSON.stringify([space.machine ?? null, group.path])] : null;
-    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 300 : 110,
+    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 340 : 110,
       props: { menu: "folder", space: space.id, folder: group.path } });
   }
 
@@ -1155,8 +1155,20 @@ export class SpaceList {
 
   menu(w) {
     const cwd = place(w, panes());
-    const g = this.git[JSON.stringify([w.machine ?? null, cwd])];
-    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 320 : 260, props: { menu: "space", space: w.id } });
+    const key = JSON.stringify([w.machine ?? null, cwd]);
+    const g = this.git[key];
+    let worktreeFolder = null;
+    if (!g) {
+      const ws = this.workspaces.get(key);
+      if (ws?.kind === "multi") {
+        for (const folder of ws.folders ?? []) {
+          if (!folder.path) continue;
+          if (this.git[JSON.stringify([w.machine ?? null, folder.path])]) { worktreeFolder = folder.path; break; }
+        }
+      }
+    }
+    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 340 : 260,
+      props: { menu: "space", space: w.id, ...(worktreeFolder ? { worktreeFolder } : {}) } });
   }
 
   orderingDue(now, ms) {

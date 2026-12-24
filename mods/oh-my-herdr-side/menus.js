@@ -60,10 +60,10 @@ export class SidebarMenu {
     this.options = options;
     this.at = 0;
     this.colors = false;
+    this.scroll = ScrollHandle.new();
     this.focus = cx.focus_handle();
     this.focus.focus();
     if (options.menu !== "space" && options.menu !== "folder") {
-      this.scroll = ScrollHandle.new();
       cx.spawn(async cx => {
         try { this.coreMachines = await coreMachines(); cx.notify(); } catch {}
       });
@@ -73,6 +73,7 @@ export class SidebarMenu {
     const space = spaces().find(s => s.id === options.space);
     const cwd = isFolder ? options.folder : space && place(space, panes());
     this.branch = isFolder ? null : space?.branch ?? null;
+    this.worktreeFolder = isFolder ? null : options.worktreeFolder ?? null;
     if (!cwd) return;
     cx.spawn(async cx => {
       try {
@@ -123,11 +124,13 @@ export class SidebarMenu {
       closeOverlay(props().overlay);
       run(name, { id });
     } });
+    const worktreeFolder = this.worktreeFolder;
+    const worktreeBase = worktreeFolder ? worktreeFolder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : "";
     const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
       closeOverlay(props().overlay);
       openOverlay({ mod: "worktree", kind: "dialog",
         ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
-        props: { space: id, action } });
+        props: worktreeFolder ? { space: id, folder: worktreeFolder, action } : { space: id, action } });
     } });
     const confirmGit = (action, label) => ({ label, icon: "git-branch", action: () => {
       closeOverlay(props().overlay);
@@ -174,6 +177,9 @@ export class SidebarMenu {
       ...(this.git ? [{ ...worktree("New worktree", "new"), separated: true }, worktree("Open worktree", "open")] : []),
       ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
     ] : [];
+    const fallbackWorktreeItems = !this.git && worktreeFolder
+      ? [{ ...worktree(`New worktree (${worktreeBase})`, "new"), separated: true }, worktree(`Open worktree (${worktreeBase})`, "open")]
+      : [];
     return [
       { label: "New tab…", icon: "plus", action: () => {
         closeOverlay(props().overlay);
@@ -181,6 +187,7 @@ export class SidebarMenu {
       } },
       command("Rename", "square-pen", "space.rename"),
       ...gitItems,
+      ...fallbackWorktreeItems,
       { label: "Color", icon: "circle-check", action: () => { this.colors = !this.colors; this.colorAt = -1; } },
       { ...command("Close", "x", "space.close"), separated: true },
     ];
@@ -195,6 +202,12 @@ export class SidebarMenu {
       close();
       openOverlay({ mod: "oh-my-herdr-side", kind: "dialog", width: 430, height: 230,
         props: { gitConfirm: { space: id, folder, action } } });
+    } });
+    const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
+      close();
+      openOverlay({ mod: "worktree", kind: "dialog",
+        ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
+        props: { space: id, folder, action } });
     } });
     const copy = { label: "Copy branch", icon: "git-branch", action: (cx) => {
       const branch = this.branch;
@@ -233,6 +246,7 @@ export class SidebarMenu {
       } },
       confirmGit("pull", "Pull"),
       confirmGit("push", "Push"),
+      ...(this.git ? [{ ...worktree("New worktree", "new"), separated: true }, worktree("Open worktree", "open")] : []),
     ] : [];
     return [
       { label: "New tab…", icon: "plus", action: () => {
@@ -254,8 +268,8 @@ export class SidebarMenu {
     const menu = this.options.menu === "space" ? this.spaceItems()
       : this.options.menu === "folder" ? this.folderItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
-    return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
-      .when(Boolean(this.scroll) && menu.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll))
+    return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).max_h(320).p(5).bg(t.popover).text_size(12.8)
+      .overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
       .on_key_down((e, cx) => {
         if (e.key === "escape") {
           if (this.colors) { this.colors = false; this.colorAt = -1; }
@@ -263,7 +277,8 @@ export class SidebarMenu {
         } else if (e.key === "up" || e.key === "down") {
           this.colorAt = -1;
           this.at = (this.at + (e.key === "down" ? 1 : menu.length - 1)) % menu.length;
-          this.scroll?.scroll_to_item(this.at);
+          const colorIndex = menu.findIndex(item => item.label === "Color");
+          this.scroll?.scroll_to_item(this.at + (this.colors && colorIndex >= 0 && this.at > colorIndex ? 1 : 0));
         } else if (this.colors && (e.key === "left" || e.key === "right")) {
           const count = PALETTE.length;
           this.colorAt = this.colorAt < 0 ? (e.key === "right" ? 0 : count - 1)
