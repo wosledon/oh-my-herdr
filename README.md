@@ -2,7 +2,7 @@
 
 我的 [Herdr](https://herdr.dev) 侧栏配置：把 Spaces 和 Agents 合并成一棵树（`machine → space → agent`），在机器标题上显示实时资源，用状态指示灯汇总 agent 状态，并补上了在任意 space 下新建 tab/agent 的入口。另外接入了 Step Code（`step`），让它出现在新 tab 菜单和侧栏 agent 树里。
 
-![preview](preview.png)
+![preview](preview-sidebar.png)
 
 ## 特性
 
@@ -30,7 +30,7 @@ integrations/herdr/programs.json        Step Code 的程序表条目
 integrations/herdr/my-icons/step.svg    Step Code 图标（currentColor，随明暗主题变色）
 integrations/step/herdr-status/index.ts Step 状态上报扩展
 RECIPE.md                       完整行为与实现说明
-preview.png                     侧栏截图
+preview-sidebar.png                     侧栏截图
 ```
 
 ## 安装
