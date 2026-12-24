@@ -62,20 +62,21 @@ export class SidebarMenu {
     this.colors = false;
     this.focus = cx.focus_handle();
     this.focus.focus();
-    if (options.menu !== "space") {
+    if (options.menu !== "space" && options.menu !== "folder") {
       this.scroll = ScrollHandle.new();
       cx.spawn(async cx => {
         try { this.coreMachines = await coreMachines(); cx.notify(); } catch {}
       });
       return;
     }
+    const isFolder = options.menu === "folder";
     const space = spaces().find(s => s.id === options.space);
-    const cwd = space && place(space, panes());
-    this.branch = space?.branch ?? null;
+    const cwd = isFolder ? options.folder : space && place(space, panes());
+    this.branch = isFolder ? null : space?.branch ?? null;
     if (!cwd) return;
     cx.spawn(async cx => {
       try {
-        const on = space.machine;
+        const on = space?.machine ?? null;
         const [top, common, branch] = await Promise.all([
           exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd, on }),
           exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on }),
@@ -185,6 +186,64 @@ export class SidebarMenu {
     ];
   }
 
+  folderItems() {
+    const { space: id, folder } = this.options;
+    const space = spaces().find(s => s.id === id);
+    const cwd = folder;
+    const close = () => closeOverlay(props().overlay);
+    const confirmGit = (action, label) => ({ label, icon: "git-branch", action: () => {
+      close();
+      openOverlay({ mod: "oh-my-herdr-side", kind: "dialog", width: 430, height: 230,
+        props: { gitConfirm: { space: id, folder, action } } });
+    } });
+    const copy = { label: "Copy branch", icon: "git-branch", action: (cx) => {
+      const branch = this.branch;
+      if (branch) {
+        copyBranch(branch, cx);
+        close();
+        return;
+      }
+      cx.spawn(async cx => {
+        try {
+          const r = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd, on: space?.machine });
+          const name = r.code === 0 ? r.stdout.trim() : "";
+          if (name) {
+            copyBranch(name, cx);
+            close();
+          } else notify({ title: "Copy branch", body: "Not on a branch (detached HEAD)", level: "warning", timeout: 3000 });
+        } catch (e) {
+          notify({ title: "Copy branch failed", body: String(e.message ?? e), level: "error", timeout: 4000 });
+        }
+      });
+    } };
+    const gitItems = this.git ? [
+      { label: "Open Changes", icon: "git-compare", separated: true, action: () => {
+        close();
+        requestOpenChanges(id, folder);
+      } },
+      ...(this.branch ? [copy] : []),
+      { label: "Switch branch…", icon: "git-branch", action: () => {
+        close();
+        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 270, height: 360,
+          props: { gitBranchPicker: { space: id, folder } } });
+      } },
+      { label: "Fetch", icon: "git-branch", action: () => {
+        close();
+        if (space && cwd) runGitAction(space, cwd, "fetch");
+      } },
+      confirmGit("pull", "Pull"),
+      confirmGit("push", "Push"),
+    ] : [];
+    return [
+      { label: "New tab…", icon: "plus", action: () => {
+        close();
+        openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 250, height: 512,
+          props: { newMenu: true, space: id, folder } });
+      } },
+      ...gitItems,
+    ];
+  }
+
   chooseColor(token) {
     const id = this.options.space;
     if (spaces().some(s => s.id === id)) setShared("space.colors", { ...(shared("space.colors") ?? {}), [id]: token });
@@ -192,7 +251,8 @@ export class SidebarMenu {
   }
 
   render(t) {
-    const menu = this.options.menu === "space" ? this.spaceItems() : this.machines();
+    const menu = this.options.menu === "space" ? this.spaceItems()
+      : this.options.menu === "folder" ? this.folderItems() : this.machines();
     const selected = shared("space.colors")?.[this.options.space] ?? DEFAULT_COLOR;
     return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .when(Boolean(this.scroll) && menu.length > 9, el => el.h(300).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll))

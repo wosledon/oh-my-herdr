@@ -51,8 +51,8 @@ export function bumpGitRefresh() {
   setShared(GIT_TICK, Date.now());
 }
 
-export function requestOpenChanges(spaceId) {
-  setShared(OPEN_CHANGES, { space: spaceId, nonce: `${Date.now()}-${Math.random()}` });
+export function requestOpenChanges(spaceId, folder = null) {
+  setShared(OPEN_CHANGES, { space: spaceId, folder, nonce: `${Date.now()}-${Math.random()}`, at: Date.now() });
 }
 
 export function copyBranch(branch, cx) {

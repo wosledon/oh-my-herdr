@@ -1,6 +1,6 @@
 # oh-my-herdr
 
-我的 [Herdr](https://herdr.dev) 侧栏配置：把 Spaces 和 Agents 合并成一棵树（`machine → space → agent`），在机器标题上显示实时资源，用状态指示灯汇总 agent 状态，并补上了在任意 space 下新建 tab/agent 的入口。侧栏还接入了 Git 状态与常用操作，Changes 面板支持逐文件暂存和提交。另外接入了 Step Code（`step`），让它出现在新 tab 菜单和侧栏 agent 树里。
+我的 [Herdr](https://herdr.dev) 侧栏配置：把 Spaces 和 Agents 合并成一棵树（`machine → space → agent`），在机器标题上显示实时资源，用状态指示灯汇总 agent 状态，并补上了在任意 space 下新建 tab/agent 的入口。侧栏还接入了 Git 状态与常用操作，Changes 面板支持逐文件暂存和提交；如果 space 目录里有 VS Code 工作区配置，会自动识别并多出一层 workspace folder。另外接入了 Step Code（`step`），让它出现在新 tab 菜单和侧栏 agent 树里。
 
 ![preview](preview-sidebar.png)
 
@@ -24,12 +24,18 @@
   - space 右键菜单新增：`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`（Pull 使用 `--ff-only`，Pull/Push 前有确认框；结果用 toast 提示）。
   - 状态通过 `git status --porcelain=v2 --branch -z` 采集，本地仓库用 `watchFolder` 刷新，远程仓库在命令/agent turn 结束或轮询时刷新；`--no-optional-locks` + `core.fsmonitor=false` 避免反复触发索引 watch。
 - **增强的 Changes 面板**（`oh-my-herdr-changes`，克隆自 shipped `changes`）：在原有文件列表和 diff 预览上增加分支 tooltip、刷新按钮、`Stage all`、逐文件 `Stage`/`Unstage`，提交改为只提交已暂存内容（按钮显示 `Commit N`，未暂存时禁用）；提交/暂存后同步刷新侧栏状态。
+- **VS Code 工作区**：
+  - space 当前目录存在 `*.code-workspace` 时自动识别为多根工作区，解析 JSONC 的 `folders`（`path` / `name` / `uri`，相对路径按 workspace 文件所在目录解析），在 space 与 agent 之间增加一层 folder 行：folder 图标、名称、与 space 相同的 Git 尾巴（repo/branch、绿色 `↑` / 红色 `↓`、琥珀 `±N` 或红色 `!N` 脏徽标）、rollup 指示灯、折叠箭头、agent 数，以及 `+`（在该 folder 里新建 tab/agent）。
+  - folder 行的脏徽标可点击打开该 folder 的 Changes；右键 folder 行有 `New tab…`、`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push` 菜单（与 space 的 Git 菜单一致）。
+  - agent 按各自 pane 的 `cwd` 用最长前缀匹配归到 folder；不在任何 folder 下的 agent 放在 `Other` 分组；Pinned 仍在顶部，取消置顶后回到对应 folder；方向键顺序同步为 folder 分组顺序。
+  - space 行显示 workspace 图标（`layers`），tooltip 显示 workspace 文件名和 folder 数；只有 `.vscode/` 而没有 `.code-workspace` 时识别为单根工作区，只显示图标提示，不增加层级。
+  - 多个 `.code-workspace` 时优先与目录同名的文件，否则按名称排序取第一个；检测每 60 秒/新 space 刷新一次，本地用 `fs`，远程用 `sh`/PowerShell 列目录并 `readTextFile` 读取；folder 折叠状态存 `oh-my-herdr-side.foldedFolders`。
 - **Step Code 集成**：`programs.json` 注册了 `step-code`（名称 Step Code、主题色 SVG 图标、`run: ["step"]`），新 tab 菜单会列出 Step Code；Step 扩展通过 OSC 7501 上报 `app=step-code` 的状态（idle/working/blocked/done/error/clear），侧栏据此显示图标、状态灯和通知。
 
 ## 仓库结构
 
 ```
-mods/oh-my-herdr-side/          合并后的侧栏模组（从 shipped sheet-side 克隆并扩展；git.js/git-ui.js 为 Git 状态与操作）
+mods/oh-my-herdr-side/          合并后的侧栏模组（从 shipped sheet-side 克隆并扩展；git.js/git-ui.js 为 Git，workspace.js 为 VS Code 工作区）
 mods/oh-my-herdr-changes/       增强的 Changes 面板（从 shipped changes 克隆，支持暂存/取消暂存/提交）
 mods/agents-by-machine/         可选的独立 Agents 模组（按机器分组，当前布局不再使用）
 layouts/oh-my-herdr.json        本配置使用的布局（克隆自 main，changes 块指向 oh-my-herdr-changes）
@@ -78,6 +84,7 @@ preview-sidebar.png                     侧栏截图
 - 新建 space：点击 `Spaces` 标题右侧的 `+`。
 - 在某个 space 下新建：hover 该 space 行（或它处于选中状态）点右侧 `+`，或右键 → `New tab…`。
 - 折叠 space 下的 agents：点击 space 行右侧的箭头；折叠状态会持久保存。
+- VS Code 工作区：在 space 目录放 `.code-workspace` 后，space 下会出现 workspace folder 行；folder 行显示自己的 Git 尾巴，点脏徽标打开该 folder 的 Changes，右键有 Git/新建菜单；点 folder 行/箭头折叠，点 folder 右侧 `+` 在该目录新建 tab/agent；无 agent 的 folder 也会显示。
 - 置顶 agent：hover agent 行点击图钉；置顶后出现在顶部 `Pinned` 分组。
 - Git 状态：space 行上的 `±N`/`!N` 徽标可点击打开该 space 的 Changes 面板；悬停可看暂存/未暂存/未跟踪/冲突明细。
 - Git 操作：右键 space → `Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`；Pull/Push 会先弹确认框。
@@ -91,6 +98,7 @@ preview-sidebar.png                     侧栏截图
 - 机器头（以及资源行和机器级指示灯）只在已知至少一台远程机器时显示；只有本机时没有机器头，但 space 和 agent 仍正常显示。
 - 资源采样依赖 procfs（Linux/WSL）或 `powershell.exe`（Windows）；两者都没有的机器不显示资源行。
 - Git 的 `Pull` 使用 `git pull --ff-only`，无法快进时会报错并保留现状；`Fetch`/`Pull`/`Push` 通过 `exec` 非交互执行，需要交互认证时请在终端里操作。
+- VS Code 工作区只读取配置文件（不读取 VS Code 实时状态/扩展）；目前只检查 space 当前目录根部的 `.code-workspace` 和 `.vscode/`，多个 `.code-workspace` 取第一个；`folders` 可以指向目录外，但 agent 归组只按实际 `cwd` 匹配；`folders` 里的 `~` 仅本机展开。JSONC 支持注释和尾随逗号。
 - Step 扩展仅在 Herdr 管理的终端（存在 `HC_TERMINAL_ID` 或 `HC_TERMINAL_SOCKET`）且 stdout 是 TTY 时上报；`knownAgents()` 结果每台机器最多缓存一分钟，新加的 `programs.json` 条目最多一分钟后出现在已打开的新 tab 菜单里。
 - 更详细的行为、命令、localStorage 键和验收步骤见 [RECIPE.md](RECIPE.md)。
 

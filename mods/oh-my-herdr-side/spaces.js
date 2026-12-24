@@ -8,6 +8,7 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, readTextFile } from "herdr";
 import { GIT_TICK, OPEN_CHANGES, STATUS_ARGS, parseStatusV2, requestOpenChanges } from "./git.js";
+import { detectWorkspace, matchFolder } from "./workspace.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -32,6 +33,19 @@ function spaceLocations(sp, ps) {
   });
   return { spaceByTab, locations };
 }
+
+function agentCwd(agent, ps) {
+  if (!agent) return null;
+  if (agent.pane) {
+    const pane = ps.find(p => p.pane === agent.pane);
+    if (pane?.cwd) return pane.cwd;
+  }
+  if (agent.tab) {
+    const pane = ps.find(p => p.tab === agent.tab && p.cwd);
+    if (pane?.cwd) return pane.cwd;
+  }
+  return null;
+}
 const RAIL_CELL = 32;
 // A space's name and its git tail never shrink below this, so a short one ("api")
 // stays readable instead of turning into an ellipsis next to a long branch.
@@ -48,6 +62,7 @@ const repoName = (common) => {
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
+const FOLDED_WORKSPACE_KEY = "oh-my-herdr-side.foldedFolders";
 // Places looked at together (two git runs each). All at once, a few hundred spaces
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
@@ -329,6 +344,15 @@ export class SpaceList {
     this.openChanges = null;
     this.openChangesNonce = shared(OPEN_CHANGES)?.nonce ?? null;
     this.gitRefreshTick = shared(GIT_TICK) ?? null;
+    this.workspaces = new Map();
+    this.workspacePending = new Set();
+    this.workspaceBusy = new Set();
+    this.workspaceRefreshing = false;
+    this.foldedFolders = new Set();
+    try {
+      const stored = JSON.parse(localStorage.getItem(FOLDED_WORKSPACE_KEY) ?? "[]");
+      if (Array.isArray(stored)) this.foldedFolders = new Set(stored.filter(id => typeof id === "string"));
+    } catch {}
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
@@ -505,9 +529,33 @@ export class SpaceList {
     }
   }
 
+  workspaceGroups(visible, ws, ps) {
+    const groups = ws.folders.map(f => ({ key: f.key, name: f.name, path: f.path, items: [], light: null, synthetic: false }));
+    const other = { key: "other", name: "Other", path: "", items: [], light: null, synthetic: true };
+    for (const item of visible) {
+      const cwd = agentCwd(item.agent, ps);
+      let best = -1, bestLen = -1;
+      if (cwd) {
+        for (let i = 0; i < groups.length; i++) {
+          const len = matchFolder(cwd, groups[i].path);
+          if (len > bestLen) { bestLen = len; best = i; }
+        }
+      }
+      if (best >= 0) groups[best].items.push(item);
+      else other.items.push(item);
+    }
+    for (const g of groups) g.light = g.items.reduce((top, item) => pickStatus(top, item.state), null);
+    if (other.items.length) {
+      other.light = other.items.reduce((top, item) => pickStatus(top, item.state), null);
+      groups.push(other);
+    }
+    return groups;
+  }
+
   buildAgentContext() {
     const all = terminals();
     if (this.persist) this.restorePins(all);
+    const sp = spaces(), ps = panes();
     const list = agents().map(agent => {
       const request = this.pendingPins.get(agent.address);
       if (!request?.visible) return agent;
@@ -538,7 +586,7 @@ export class SpaceList {
       .reduce((top, next) => pickStatus(top, next), null);
     const now = Date.now();
     this.trackAgents(list, now);
-    const spaceById = new Map(spaces().map(s => [s.id, s]));
+    const spaceById = new Map(sp.map(s => [s.id, s]));
     const machineOf = a => spaceById.get(a.space)?.machine ?? (a.address.includes("/") ? a.address.split("/")[0] : null);
     const items = list.filter(a => !nested.has(a.address) || a.pinned)
       .map(a => ({ agent: a, state: statusOf(a), kids: helpers.get(a.address) ?? [] }));
@@ -547,19 +595,32 @@ export class SpaceList {
     for (const item of items) {
       const a = item.agent;
       let entry = bySpace.get(a.space);
-      if (!entry) { entry = { all: [], visible: [], light: null }; bySpace.set(a.space, entry); }
+      if (!entry) { entry = { all: [], visible: [], light: null, groups: null }; bySpace.set(a.space, entry); }
       entry.all.push(item);
       if (!a.pinned) entry.visible.push(item);
       entry.light = pickStatus(entry.light, item.state);
       const m = machineOf(a);
       machineStatus.set(m, pickStatus(machineStatus.get(m) ?? null, item.state));
     }
+    const { locations } = spaceLocations(sp, ps);
+    const workspaceBySpace = new Map();
+    for (let i = 0; i < sp.length; i++) {
+      const ws = this.workspaces.get(locations[i].key);
+      if (ws?.kind !== "multi" || !ws.folders?.length) continue;
+      const entry = bySpace.get(sp[i].id);
+      const groups = this.workspaceGroups(entry?.visible ?? [], ws, ps);
+      workspaceBySpace.set(sp[i].id, { ws, groups });
+      if (entry) {
+        entry.groups = groups;
+        entry.visible = groups.flatMap(g => g.items);
+      }
+    }
     const pinned = items.filter(i => i.agent.pinned).sort((a, b) =>
       urgency(b.state) - urgency(a.state)
       || (this.changed[b.agent.address]?.at ?? 0) - (this.changed[a.agent.address]?.at ?? 0)
       || b.agent.seq - a.agent.seq);
     const order = pinned.map(i => i.agent.address);
-    for (const s of spaces()) {
+    for (const s of sp) {
       const entry = bySpace.get(s.id);
       if (entry) for (const item of entry.visible) order.push(item.agent.address);
     }
@@ -569,6 +630,7 @@ export class SpaceList {
       listed,
       helpers,
       bySpace,
+      workspaceBySpace,
       machineStatus,
       pinned,
       now,
@@ -577,7 +639,7 @@ export class SpaceList {
     };
   }
 
-  agentRow(t, item, ctx, pinned = false) {
+  agentRow(t, item, ctx, pinned = false, depth = 0) {
     const { agent: a, kids } = item;
     const info = ctx.titles.get(a.address) ?? { label: a.title || a.program?.name || "", detail: null };
     const { label, detail } = info;
@@ -593,7 +655,7 @@ export class SpaceList {
     };
     const title = pinned ? (a.space_name || label) : (detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label));
     const helperStatus = kids.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
-    const row = h_flex().id(`tree-agent-${a.address}`).h(30).pl(pinned ? 8 : 30).pr(8).gap(7).rounded(7).flex_none().items_center()
+    const row = h_flex().id(`tree-agent-${a.address}`).h(30).pl(pinned ? 8 : 30 + depth * 18).pr(8).gap(7).rounded(7).flex_none().items_center()
       .when(a.focused, el => el.bg(t.selected))
       .hover(s => s.bg(t.hover)).cursor_pointer()
       .tooltip([a.space_name, detail].filter(Boolean).join(" · "))
@@ -626,12 +688,12 @@ export class SpaceList {
           .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
       .when(this.hoveredAgent !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
       .child(statusMark(t, a.status, false));
-    return [row, ...(folded ? [] : kids.map(k => this.helperRow(t, a.address, k, ctx, pinned)))];
+    return [row, ...(folded ? [] : kids.map(k => this.helperRow(t, a.address, k, ctx, pinned, depth)))];
   }
 
-  helperRow(t, parent, { terminal: k, status, lines }, ctx, pinned = false) {
+  helperRow(t, parent, { terminal: k, status, lines }, ctx, pinned = false, depth = 0) {
     const pic = appIcon(k.program, 14, t);
-    return h_flex().id(`tree-helper-${parent}-${k.address}`).h(26).pl(pinned ? 24 : 46).pr(8).rounded(7).flex_none().items_center()
+    return h_flex().id(`tree-helper-${parent}-${k.address}`).h(26).pl(pinned ? 24 : 46 + depth * 18).pr(8).rounded(7).flex_none().items_center()
       .when(k.address === ctx.shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
       .on_click(() => run(ctx.listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
@@ -661,13 +723,74 @@ export class SpaceList {
     return [head, ...ctx.pinned.flatMap(item => this.agentRow(t, item, ctx, true))];
   }
 
+  workspaceFolderRows(t, space, group, ctx) {
+    const foldKey = `${space.id}::${group.key}`;
+    const folded = this.foldedFolders.has(foldKey);
+    const light = rollupLight(t, group.light);
+    const g = group.path ? this.git[JSON.stringify([space.machine ?? null, group.path])] ?? null : null;
+    const gitId = `${space.id}-${group.key}`;
+    const head = h_flex().id(`tree-folder-${space.id}-${group.key}`).h(26).flex_none().pl(22).pr(8).gap(6).rounded(7).items_center()
+      .text_size(11.5).text_color(t.muted)
+      .when(group.items.length > 0, el => el.hover(s => s.bg(t.hover)).cursor_pointer())
+      .tooltip(group.path ? `${group.name} \u00b7 ${group.path}` : group.name)
+      .when(group.items.length > 0, el => el.on_click((_e, cx) => this.toggleFolderFold(space.id, group, cx)))
+      .when(!group.synthetic && Boolean(group.path), el => el.on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        this.folderMenu(space, group);
+      }))
+      .child(svg("mods/workspace-chrome/folder.svg").size(13).flex_none().text_color(t.dim))
+      .child(div().flex_initial().min_w(SIDE_MIN).truncate().child(group.name))
+      .when(g, el => el.child(this.gitTail(g, false, group.name, t, gitId, () => requestOpenChanges(space.id, group.path))))
+      .when(!g, el => el.child(div().flex_1()))
+      .when(Boolean(light), el => el.child(h_flex().flex_none().w(14).items_center().justify_center().child(light)))
+      .when(!group.synthetic, el => el.child(h_flex().id(`tree-folder-new-${space.id}-${group.key}`).size(18).flex_none()
+        .items_center().justify_center().rounded(4).text_color(t.dim)
+        .hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
+        .tooltip("New tab or agent in this folder")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 250, height: 512,
+            props: { newMenu: true, space: space.id, folder: group.path } });
+        })
+        .child(svg("mods/workspace-chrome/plus.svg").size(12))))
+      .when(group.items.length > 0, el => el.child(h_flex().id(`tree-folder-fold-${space.id}-${group.key}`).flex_none().gap(2).items_center()
+        .when(folded, btn => btn.child(div().text_size(10.5).text_color(t.dim).child(String(group.items.length))))
+        .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleFolderFold(space.id, group, cx); })
+        .tooltip(folded ? "Show agents" : "Hide agents")));
+    if (folded) return [head];
+    return [head, ...group.items.flatMap(item => this.agentRow(t, item, ctx, false, 1))];
+  }
+
+  folderMenu(space, group) {
+    const g = group.path ? this.git[JSON.stringify([space.machine ?? null, group.path])] : null;
+    openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 232, height: g ? 300 : 110,
+      props: { menu: "folder", space: space.id, folder: group.path } });
+  }
+
+  toggleFolderFold(spaceId, group, cx) {
+    const key = `${spaceId}::${group.key}`;
+    if (this.foldedFolders.has(key)) this.foldedFolders.delete(key);
+    else this.foldedFolders.add(key);
+    this.saveFoldedFolders();
+    cx.notify();
+  }
+
+  saveFoldedFolders() {
+    if (this.persist) localStorage.setItem(FOLDED_WORKSPACE_KEY, JSON.stringify([...this.foldedFolders]));
+  }
+
   save(key, value) {
     if (this.persist) localStorage.setItem(key, JSON.stringify(value));
   }
 
   checkNew(cx) {
     const now = Date.now();
-    const sp = spaces(), ms = machines();
+    const sp = spaces(), ms = machines(), ps = panes();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const tick = shared(GIT_TICK);
     if (tick && tick !== this.gitRefreshTick) {
@@ -676,9 +799,56 @@ export class SpaceList {
       if (keys.length) this.refreshGit(keys, cx);
     }
     this.handleOpenChanges();
-    const due = this.due(now, sp, panes(), ms);
+    const wsDue = this.workspaceDue(now, sp, ps);
+    if (wsDue.size) this.refreshWorkspaces(wsDue, cx);
+    const due = this.due(now, sp, ps, ms);
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now, ms)) cx.notify();
+  }
+
+  workspaceDue(now, sp, ps) {
+    const { locations } = spaceLocations(sp, ps);
+    const keys = new Set(locations.map(l => l.key));
+    for (const k of [...this.workspaces.keys()]) if (!keys.has(k)) this.workspaces.delete(k);
+    const due = new Set();
+    for (const loc of locations) {
+      if (!loc.cwd) continue;
+      const known = this.workspaces.get(loc.key);
+      if (!known || now - known.at > FALLBACK) due.add(loc.key);
+    }
+    return due;
+  }
+
+  refreshWorkspaces(keys, cx) {
+    for (const k of keys) this.workspacePending.add(k);
+    if (this.workspaceRefreshing) return;
+    this.workspaceRefreshing = true;
+    cx.spawn(async cx => {
+      while (this.workspacePending.size) {
+        const batch = [...this.workspacePending];
+        this.workspacePending.clear();
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(3, batch.length) }, async () => {
+          while (next < batch.length) await this.checkWorkspace(batch[next++]);
+        }));
+      }
+      this.workspaceRefreshing = false;
+      cx.notify();
+    });
+  }
+
+  async checkWorkspace(key) {
+    if (this.workspaceBusy.has(key)) return;
+    const [on, cwd] = JSON.parse(key);
+    if (!cwd) return;
+    this.workspaceBusy.add(key);
+    try {
+      this.workspaces.set(key, await detectWorkspace(cwd, on));
+    } catch {
+      this.workspaces.set(key, { kind: null, file: null, filePath: null, folders: [], at: Date.now() });
+    } finally {
+      this.workspaceBusy.delete(key);
+    }
   }
 
   // A sidebar click asks the persistent copy to switch space, wait for the tab
@@ -716,6 +886,16 @@ export class SpaceList {
     const at = Object.fromEntries(sp.map((s, i) => [s.id, locations[i].key]));
     const placeByKey = new Map();
     for (const loc of locations) if (loc.cwd) placeByKey.set(loc.key, loc.machine);
+    for (const loc of locations) {
+      if (!loc.cwd) continue;
+      const ws = this.workspaces.get(loc.key);
+      if (ws?.kind !== "multi") continue;
+      for (const folder of ws.folders ?? []) {
+        if (!folder.path) continue;
+        const folderKey = JSON.stringify([loc.machine, folder.path]);
+        if (!placeByKey.has(folderKey)) placeByKey.set(folderKey, loc.machine);
+      }
+    }
     const keys = new Set(placeByKey.keys());
     for (const k of Object.keys(this.git)) if (!keys.has(k)) {
       delete this.git[k];
@@ -939,7 +1119,7 @@ export class SpaceList {
       const key = locations[i].key;
       if (!this.shown.has(w.id) && (key in this.git || now - (this.born[w.id] ??= now) > 1500))
         this.shown.add(w.id);
-      return { w, i, g: this.git[key] ?? null };
+      return { w, i, g: this.git[key] ?? null, key };
     });
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
@@ -1000,9 +1180,11 @@ export class SpaceList {
       return collapsed ? this.compact(r, t, fill) : this.row(r, t, fill, fromIndex, sp, ctx);
     };
     const childrenFor = r => {
-      if (collapsed) return [];
+      if (collapsed || this.foldedSpaces.has(r.w.id)) return [];
+      const workspace = ctx.workspaceBySpace.get(r.w.id);
+      if (workspace) return workspace.groups.flatMap(group => this.workspaceFolderRows(t, r.w, group, ctx));
       const entry = ctx.bySpace.get(r.w.id);
-      if (!entry || !entry.visible.length || this.foldedSpaces.has(r.w.id)) return [];
+      if (!entry || !entry.visible.length) return [];
       return entry.visible.flatMap(item => this.agentRow(t, item, ctx, false));
     };
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
@@ -1120,7 +1302,7 @@ export class SpaceList {
   // and master/main go while clean: nearly every space is on one. Dirty spaces show
   // an amber \u00b1N badge (or red !N for conflicts) that opens Changes. When the row is
   // full, it and the name both start from their text's width and give way in proportion.
-  gitTail(g, tree, name, t, id) {
+  gitTail(g, tree, name, t, id, openChanges = null) {
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
@@ -1153,20 +1335,23 @@ export class SpaceList {
         .text_color(conflict > 0 ? t.blocked : t.working).cursor_pointer().tooltip(detail)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); requestOpenChanges(id); })
+        .on_click((_e, cx) => { cx.stop_propagation(); if (openChanges) openChanges(); else requestOpenChanges(id); })
         .child(conflict > 0 ? `!${conflict}` : `\u00b1${dirty}`)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t, fill, fromIndex, sp, ctx) {
+  row({ w, i, g, tree, key }, t, fill, fromIndex, sp, ctx) {
     const on = w.active;
     const emoji = EMOJI.exec(w.name)?.[0];
     const letters = lettersOn();
     const entry = ctx?.bySpace.get(w.id);
     const visible = entry?.visible ?? [];
+    const workspace = ctx?.workspaceBySpace.get(w.id);
+    const ws = this.workspaces.get(key);
     const spaceFolded = this.foldedSpaces.has(w.id);
     const light = rollupLight(t, entry?.light);
+    const childCount = visible.length > 0 ? visible.length : (workspace?.groups.length ?? 0);
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -1225,6 +1410,10 @@ export class SpaceList {
           .when(!tree && !letters, el => el.child(h_flex().w(15).flex_none().items_center().justify_center()
             .child(emoji ? div().text_size(13).child(emoji) : div().size(9).rounded(3).bg(fill))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name))
+          .when(Boolean(ws && ws.kind), el => el.child(svg("mods/workspace-chrome/layers.svg").size(12).flex_none().text_color(t.dim)
+            .tooltip(ws.kind === "multi"
+              ? `Workspace: ${ws.file}${ws.folders.length ? ` \u00b7 ${ws.folders.length} folders` : ""}`
+              : "VS Code workspace (.vscode)")))
           .child(g ? this.gitTail(g, tree, w.name, t, w.id) : div().flex_1())
           .when(Boolean(light), el => el.child(h_flex().flex_none().w(14).items_center().justify_center().child(light)))
           .when(this.hoveredSpace === w.id || on, el => el.child(h_flex().id(`space-new-${w.id}`).size(18).flex_none()
@@ -1238,8 +1427,8 @@ export class SpaceList {
               openOverlay({ mod: "oh-my-herdr-side", kind: "popup", width: 250, height: 512, props: { newMenu: true, space: w.id } });
             })
             .child(svg("mods/workspace-chrome/plus.svg").size(12))))
-          .when(visible.length > 0, el => el.child(h_flex().id(`space-agents-${w.id}`).flex_none().gap(2).items_center()
-            .when(spaceFolded, btn => btn.child(div().text_size(10.5).text_color(t.dim).child(String(visible.length))))
+          .when(childCount > 0, el => el.child(h_flex().id(`space-agents-${w.id}`).flex_none().gap(2).items_center()
+            .when(spaceFolded, btn => btn.child(div().text_size(10.5).text_color(t.dim).child(String(childCount))))
             .child(svg(`mods/workspace-chrome/chevron-${spaceFolded ? "right" : "down"}.svg`).size(11).text_color(t.dim))
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_mouse_up("left", (_e, cx) => cx.stop_propagation())

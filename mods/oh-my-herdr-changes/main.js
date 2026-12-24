@@ -5,6 +5,8 @@ import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, setting
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
 const GIT_TICK = "oh-my-herdr.gitRefresh";
+const OPEN_CHANGES = "oh-my-herdr-side.openChanges";
+let folderOverride = null;
 
 async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, cx, current) {
   const repo = JSON.stringify([on, root]), now = Date.now();
@@ -47,8 +49,25 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
   return null;
 }
 
+function applyOpenRequest(req) {
+  if (!req?.nonce || !req.at || Date.now() - req.at > 15000) return false;
+  if (req.folder) {
+    folderOverride = { space: req.space, folder: req.folder };
+    return true;
+  }
+  if (folderOverride) {
+    folderOverride = null;
+    return true;
+  }
+  return false;
+}
+
 function location() {
-  const space = spaces().find((s) => s.active), f = focused();
+  const space = spaces().find((s) => s.active);
+  if (folderOverride && space && folderOverride.space === space.id) {
+    return { cwd: folderOverride.folder, on: space.machine ?? null };
+  }
+  const f = focused();
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
@@ -95,6 +114,11 @@ export default class Changes extends View {
     this.acting = new Set();
     this.branch = null;
     this.gitTick = shared(GIT_TICK) ?? null;
+    this.activeSpace = spaces().find(s => s.active)?.id ?? null;
+    folderOverride = null;
+    const openReq = shared(OPEN_CHANGES);
+    this.openNonce = openReq?.nonce ?? null;
+    if (openReq) applyOpenRequest(openReq);
     this.input = InputState.new({ placeholder: "Commit message" });
     this.input.on("change", (_e, cx) => {
       const hadMessage = Boolean(this.message.trim());
@@ -113,6 +137,16 @@ export default class Changes extends View {
     const refocused = active && this.windowActive === false;
     this.windowActive = active;
     if (!context) return;
+    const openReq = shared(OPEN_CHANGES);
+    if (openReq?.nonce && openReq.nonce !== this.openNonce) {
+      this.openNonce = openReq.nonce;
+      if (applyOpenRequest(openReq)) context.catchUp = true;
+    }
+    const activeSpace = spaces().find(s => s.active)?.id ?? null;
+    if (activeSpace !== this.activeSpace) {
+      this.activeSpace = activeSpace;
+      if (folderOverride && folderOverride.space !== activeSpace) folderOverride = null;
+    }
     const tick = shared(GIT_TICK);
     if (tick && tick !== this.gitTick) {
       this.gitTick = tick;

@@ -91,8 +91,9 @@ export default class NewMenu extends View {
   render() {
     const t = theme();
     const space = targetSpace();
-    const startAgent = agent => run("tab.new", { space: space?.id, argv: agent.run });
-    const folder = panes().find(p => space?.tabs?.some(tab => tab.id === p.tab) && p.cwd)?.cwd ?? space?.folder;
+    const override = props()?.folder;
+    const folder = override ?? panes().find(p => space?.tabs?.some(tab => tab.id === p.tab) && p.cwd)?.cwd ?? space?.folder;
+    const startAgent = agent => run("tab.new", { space: space?.id, folder, argv: agent.run });
     const installed = this.agents.filter(a => a.installed);
     const choices = this.failed ? installed : [...installed, ...this.agents.filter(a => !a.installed).slice(0, 2)];
     return v_flex().min_h(0).w_full().h(Math.min(491, 167 + Math.max(1, choices.length + (this.failed ? 1 : 0)) * 31)).bg(t.popover).p(5).text_size(12.8)
@@ -104,7 +105,7 @@ export default class NewMenu extends View {
         closeOverlay(props().overlay);
         startAgent(agent);
       })
-      .child(this.row("tree-new-terminal", svg("icons/shell.svg").size(14), "Terminal", () => run("tab.new", { space: space?.id }), shortcut("tab.new")))
+      .child(this.row("tree-new-terminal", svg("icons/shell.svg").size(14), "Terminal", () => run("tab.new", { space: space?.id, folder }), shortcut("tab.new")))
       .child(div().px(9).pt(8).pb(4).text_size(11).text_color(t.dim).child("Start an agent"))
       .child(v_flex().flex_1().min_h(0).overflow_y_scrollbar()
         .children(choices.map((a, i) => this.row(`tree-new-agent-${a.key}`, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.name,

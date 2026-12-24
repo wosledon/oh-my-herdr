@@ -15,9 +15,9 @@ export class GitConfirm {
   async confirm() {
     if (this.busy) return;
     const p = props() ?? {};
-    const { space: id, action } = p.gitConfirm ?? {};
+    const { space: id, action, folder } = p.gitConfirm ?? {};
     const space = spaces().find(s => s.id === id);
-    const cwd = space && place(space, panes());
+    const cwd = folder ?? (space && place(space, panes()));
     if (!space || !cwd) { closeOverlay(p.overlay); return; }
     this.busy = true;
     await runGitAction(space, cwd, action);
@@ -28,7 +28,7 @@ export class GitConfirm {
     const p = props() ?? {};
     const action = p.gitConfirm?.action ?? "pull";
     const space = spaces().find(s => s.id === p.gitConfirm?.space);
-    const cwd = space && place(space, panes());
+    const cwd = p.gitConfirm?.folder ?? (space && place(space, panes()));
     const label = action === "pull" ? "Pull" : action === "push" ? "Push" : action;
     const detail = action === "pull"
       ? "Runs git pull --ff-only in this space. Uncommitted changes may block it or carry over."
@@ -68,7 +68,7 @@ export class BranchPicker {
     this.scroll = ScrollHandle.new();
     const id = options.gitBranchPicker?.space;
     this.space = spaces().find(s => s.id === id);
-    this.cwd = this.space && place(this.space, panes());
+    this.cwd = options.gitBranchPicker?.folder ?? (this.space && place(this.space, panes()));
     if (!this.space || !this.cwd) {
       this.error = "No folder for this space";
       this.loading = false;
