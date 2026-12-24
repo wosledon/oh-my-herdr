@@ -46,6 +46,15 @@ function agentCwd(agent, ps) {
   }
   return null;
 }
+
+const gitBusyKey = (spaceId, folder) => folder ? `folder:${spaceId}::${folder}` : `space:${spaceId}`;
+const gitActionLabel = req => {
+  if (req.branch) return `Switching to ${req.branch}\u2026`;
+  if (req.action === "fetch") return "Fetching\u2026";
+  if (req.action === "pull") return "Pulling\u2026";
+  if (req.action === "push") return "Pushing\u2026";
+  return `Running git ${req.action}\u2026`;
+};
 const RAIL_CELL = 32;
 // A space's name and its git tail never shrink below this, so a short one ("api")
 // stays readable instead of turning into an ellipsis next to a long branch.
@@ -344,6 +353,7 @@ export class SpaceList {
     this.openChanges = null;
     this.openChangesNonce = shared(OPEN_CHANGES)?.nonce ?? null;
     this.gitActionNonce = shared(GIT_ACTION)?.nonce ?? null;
+    this.gitBusy = new Map();
     this.gitRefreshTick = shared(GIT_TICK) ?? null;
     this.workspaces = new Map();
     this.workspacePending = new Set();
@@ -729,11 +739,12 @@ export class SpaceList {
     const folded = this.foldedFolders.has(foldKey);
     const light = rollupLight(t, group.light);
     const g = group.path ? this.git[JSON.stringify([space.machine ?? null, group.path])] ?? null : null;
+    const busy = group.path ? this.gitBusy.get(gitBusyKey(space.id, group.path)) ?? null : null;
     const gitId = `${space.id}-${group.key}`;
     const head = h_flex().id(`tree-folder-${space.id}-${group.key}`).h(26).flex_none().pl(22).pr(8).gap(6).rounded(7).items_center()
       .text_size(11.5).text_color(t.muted)
       .when(group.items.length > 0, el => el.hover(s => s.bg(t.hover)).cursor_pointer())
-      .tooltip(group.path ? `${group.name} \u00b7 ${group.path}` : group.name)
+      .tooltip(group.path ? `${group.name} \u00b7 ${group.path}${busy ? ` \u00b7 ${busy.label}` : ""}` : `${group.name}${busy ? ` \u00b7 ${busy.label}` : ""}`)
       .when(group.items.length > 0, el => el.on_click((_e, cx) => this.toggleFolderFold(space.id, group, cx)))
       .when(!group.synthetic && Boolean(group.path), el => el.on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
@@ -741,7 +752,7 @@ export class SpaceList {
       }))
       .child(svg("mods/workspace-chrome/folder.svg").size(13).flex_none().text_color(t.dim))
       .child(div().flex_initial().min_w(SIDE_MIN).truncate().child(group.name))
-      .when(g, el => el.child(this.gitTail(g, false, group.name, t, gitId, () => requestOpenChanges(space.id, group.path))))
+      .when(g, el => el.child(this.gitTail(g, false, group.name, t, gitId, () => requestOpenChanges(space.id, group.path), busy)))
       .when(!g, el => el.child(div().flex_1()))
       .when(Boolean(light), el => el.child(h_flex().flex_none().w(14).items_center().justify_center().child(light)))
       .when(!group.synthetic, el => el.child(h_flex().id(`tree-folder-new-${space.id}-${group.key}`).size(18).flex_none()
@@ -902,8 +913,20 @@ export class SpaceList {
     const space = sp.find(s => s.id === req.space);
     const cwd = req.folder ?? (space && place(space, ps));
     if (!space || !cwd) return;
-    if (req.branch) cx.spawn(async () => { try { await checkoutBranch(space, cwd, req.branch); } catch {} });
-    else if (req.action) cx.spawn(async () => { try { await runGitAction(space, cwd, req.action); } catch {} });
+    const key = gitBusyKey(space.id, req.folder ?? null);
+    this.gitBusy.set(key, { label: gitActionLabel(req), nonce: req.nonce });
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        if (req.branch) await checkoutBranch(space, cwd, req.branch);
+        else if (req.action) await runGitAction(space, cwd, req.action);
+      } catch {} finally {
+        if (this.gitBusy.get(key)?.nonce === req.nonce) {
+          this.gitBusy.delete(key);
+          cx.notify();
+        }
+      }
+    });
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -1331,7 +1354,7 @@ export class SpaceList {
   // and master/main go while clean: nearly every space is on one. Dirty spaces show
   // an amber \u00b1N badge (or red !N for conflicts) that opens Changes. When the row is
   // full, it and the name both start from their text's width and give way in proportion.
-  gitTail(g, tree, name, t, id, openChanges = null) {
+  gitTail(g, tree, name, t, id, openChanges = null, busy = null) {
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
@@ -1359,15 +1382,18 @@ export class SpaceList {
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))
-      .when(dirty > 0, (el) => el.child(div().id(`space-git-${id}`).flex_none().font_medium()
+      .when(Boolean(busy), (el) => el.child(h_flex().flex_none().items_center().gap(4).tooltip(busy.label)
+        .child(svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.accent).spin(900))
+        .child(div().max_w(120).truncate().text_color(t.muted).child(busy.label))))
+      .when(!busy && Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))
+      .when(!busy && dirty > 0, (el) => el.child(div().id(`space-git-${id}`).flex_none().font_medium()
         .text_color(conflict > 0 ? t.blocked : t.working).cursor_pointer().tooltip(detail)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); if (openChanges) openChanges(); else requestOpenChanges(id); })
         .child(conflict > 0 ? `!${conflict}` : `\u00b1${dirty}`)))
-      .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
-      .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
+      .when(!busy && g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
+      .when(!busy && g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
   row({ w, i, g, tree, key }, t, fill, fromIndex, sp, ctx) {
@@ -1380,6 +1406,7 @@ export class SpaceList {
     const ws = this.workspaces.get(key);
     const spaceFolded = this.foldedSpaces.has(w.id);
     const light = rollupLight(t, entry?.light);
+    const busy = this.gitBusy.get(gitBusyKey(w.id, null)) ?? null;
     const childCount = visible.length > 0 ? visible.length : (workspace?.groups.length ?? 0);
     return v_flex()
       .relative()
@@ -1443,7 +1470,7 @@ export class SpaceList {
             .tooltip(ws.kind === "multi"
               ? `Workspace: ${ws.file}${ws.folders.length ? ` \u00b7 ${ws.folders.length} folders` : ""}`
               : "VS Code workspace (.vscode)")))
-          .child(g ? this.gitTail(g, tree, w.name, t, w.id) : div().flex_1())
+          .child(g ? this.gitTail(g, tree, w.name, t, w.id, null, busy) : div().flex_1())
           .when(Boolean(light), el => el.child(h_flex().flex_none().w(14).items_center().justify_center().child(light)))
           .when(this.hoveredSpace === w.id || on, el => el.child(h_flex().id(`space-new-${w.id}`).size(18).flex_none()
             .items_center().justify_center().rounded(4).text_color(t.dim)
@@ -1480,7 +1507,7 @@ export class SpaceList {
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
       .on_mouse_down("right", () => this.menu(w))
-      .tooltip(w.name)
+      .tooltip(this.gitBusy.get(gitBusyKey(w.id, null))?.label ? `${w.name} \u00b7 ${this.gitBusy.get(gitBusyKey(w.id, null)).label}` : w.name)
       // The same mark as the open list (the color dot a size up), so a folded space is still recognised.
       .child(lettersOn() ? letterMark(w.name, fill, 18, 10.5)
         : emoji ? div().text_size(14).child(emoji)
