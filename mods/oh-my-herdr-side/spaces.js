@@ -750,7 +750,7 @@ export class SpaceList {
         cx.stop_propagation();
         this.folderMenu(space, group);
       }))
-      .child(svg("mods/workspace-chrome/folder.svg").size(13).flex_none().text_color(t.dim))
+      .child(svg("mods/workspace-chrome/folder.svg").size(13).flex_none().text_color(group.synthetic ? t.dim : t.ansi3))
       .child(div().flex_initial().min_w(SIDE_MIN).truncate().child(group.name))
       .when(g, el => el.child(this.gitTail(g, false, group.name, t, gitId, () => requestOpenChanges(space.id, group.path), busy)))
       .when(!g, el => el.child(div().flex_1()))

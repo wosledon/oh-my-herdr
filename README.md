@@ -25,7 +25,7 @@
   - 状态通过 `git status --porcelain=v2 --branch -z` 采集，本地仓库用 `watchFolder` 刷新，远程仓库在命令/agent turn 结束或轮询时刷新；`--no-optional-locks` + `core.fsmonitor=false` 避免反复触发索引 watch。
 - **增强的 Changes 面板**（`oh-my-herdr-changes`，克隆自 shipped `changes`）：在原有文件列表和 diff 预览上增加分支 tooltip、刷新按钮、`Stage all`、逐文件 `Stage`/`Unstage`，提交改为只提交已暂存内容（按钮显示 `Commit N`，未暂存时禁用）；提交/暂存后同步刷新侧栏状态。
 - **VS Code 工作区**：
-  - space 当前目录存在 `*.code-workspace` 时自动识别为多根工作区，解析 JSONC 的 `folders`（`path` / `name` / `uri`，相对路径按 workspace 文件所在目录解析），在 space 与 agent 之间增加一层 folder 行：folder 图标、名称、与 space 相同的 Git 尾巴（repo/branch、绿色 `↑` / 红色 `↓`、琥珀 `±N` 或红色 `!N` 脏徽标）、rollup 指示灯、折叠箭头、agent 数，以及 `+`（在该 folder 里新建 tab/agent）。
+  - space 当前目录存在 `*.code-workspace` 时自动识别为多根工作区，解析 JSONC 的 `folders`（`path` / `name` / `uri`，相对路径按 workspace 文件所在目录解析），在 space 与 agent 之间增加一层 folder 行：folder 图标（黄色 `ansi3`，`Other` 分组保持灰色）、名称、与 space 相同的 Git 尾巴（repo/branch、绿色 `↑` / 红色 `↓`、琥珀 `±N` 或红色 `!N` 脏徽标）、rollup 指示灯、折叠箭头、agent 数，以及 `+`（在该 folder 里新建 tab/agent）。
   - folder 行的脏徽标可点击打开该 folder 的 Changes；右键 folder 行有 `New tab…`、`Open Changes`、`Copy branch`、`Switch branch…`、`Fetch`、`Pull`、`Push`、`New worktree`、`Open worktree` 菜单（worktree 操作针对该 folder 自己的仓库）。纯工作区（space 根目录不是 git 仓库）的 space 右键菜单也会显示 `New worktree (<folder>)` / `Open worktree (<folder>)`，默认指向第一个 git 工作区文件夹。
   - agent 按各自 pane 的 `cwd` 用最长前缀匹配归到 folder；不在任何 folder 下的 agent 放在 `Other` 分组；Pinned 仍在顶部，取消置顶后回到对应 folder；方向键顺序同步为 folder 分组顺序。
   - space 行显示 workspace 图标（`layers`），tooltip 显示 workspace 文件名和 folder 数；只有 `.vscode/` 而没有 `.code-workspace` 时识别为单根工作区，只显示图标提示，不增加层级。
